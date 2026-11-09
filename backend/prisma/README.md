@@ -22,6 +22,11 @@ Migration 0048 adds nullable goal metadata and maintenance settings history. Exi
 maintenance users keep their tracking state and confirm their own range. Prior settings
 belong to the goal they revised and are removed with it on account deletion.
 
+Migration 0049 adds account-owned weekly progress reports. The unique account/Sunday
+key and expiring worker lease support retry-safe generation; account deletion cascades
+to report content and aggregate evidence. Credentials remain environment-only. The
+[report service](../src/services/weeklyReports/README.md) owns generation and export rules.
+
 ## Disposable validation
 
 `npm run test:db:upgrade` migrates a random isolated schema, seeds representative
