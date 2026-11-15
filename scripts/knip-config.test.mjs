@@ -1,4 +1,4 @@
-/** @file Guards Knip package boundaries, dynamic release entrypoints and ordering after TypeScript validation in the consolidated Build check. */
+/** @file Guards the generated API contract entry, Knip package boundaries, dynamic release entrypoints and ordering after TypeScript validation in the consolidated Build check. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,7 +47,7 @@ test('dynamic workflow, plugin, scenario, and Playwright entry points stay disco
 test('Knip keeps blocking rules and generated/config boundaries explicit', () => {
   assert.deepEqual(knipConfig.rules, { exports: 'error', types: 'error' });
   assert.equal(knipConfig.treatConfigHintsAsErrors, true);
-  assert.deepEqual(knipConfig.workspaces['packages/api-client'].ignoreFiles, ['src/generated/v1.ts']);
+  assert.deepEqual(knipConfig.workspaces['packages/api-client'].entry, ['src/generated/v1.ts']);
   assert.deepEqual(knipConfig.workspaces.backend.prisma, { config: [] });
 });
 
