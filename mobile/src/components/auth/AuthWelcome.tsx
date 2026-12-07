@@ -8,7 +8,7 @@ import { useAuth, type PendingProviderRegistration } from '../../auth/AuthContex
 import { authEntryHref, type AuthEntryParams } from '../../auth/authEntryHref';
 import { SocialAuthButtons } from '../../auth/SocialAuthButtons';
 import { socialAuthErrorMessage } from '../../auth/socialAuthErrors';
-import { usesTabletLayout } from '../../layout/adaptiveLayout';
+import { TABLET_LAYOUT_BREAKPOINT } from '../../layout/adaptiveLayout';
 import { interaction, spacing, useAppTheme } from '../../theme';
 import { AppButton } from '../AppButton';
 import { AppText } from '../AppText';
@@ -43,7 +43,8 @@ export function AuthWelcome({ browser = false, params }: Props) {
     const [busy, setBusy] = useState(false);
     const [pending, setPending] = useState<PendingProviderRegistration | null>(null);
     const attempt = useRef<AbortController | null>(null);
-    const wide = browser && usesTabletLayout(width, fontScale);
+    const layoutWidth = width / Math.max(fontScale, 1);
+    const wide = browser && layoutWidth >= TABLET_LAYOUT_BREAKPOINT;
 
     useEffect(() => () => attempt.current?.abort(), []);
 
@@ -84,13 +85,13 @@ export function AuthWelcome({ browser = false, params }: Props) {
     }
 
     let heroTitleStyle = styles.heroTitle;
-    if (wide) heroTitleStyle = width >= HERO_DESKTOP_WIDTH ? styles.heroTitleDesktop : styles.heroTitleTablet;
+    if (wide) heroTitleStyle = layoutWidth >= HERO_DESKTOP_WIDTH ? styles.heroTitleDesktop : styles.heroTitleTablet;
 
     const actions = (
         <View style={[
             styles.actions,
             browser && styles.browserActions,
-            browser && width >= INLINE_ACTIONS_WIDTH && styles.inlineActions
+            browser && layoutWidth >= INLINE_ACTIONS_WIDTH && styles.inlineActions
         ]} testID={browser ? 'hosted-landing-actions' : undefined}>
             {!browser && <SocialAuthButtons serverUrl={serverUrl} disabled={busy} onPress={(provider) => void startProvider(provider)}>
                 <View style={styles.divider}>
