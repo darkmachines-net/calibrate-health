@@ -64,12 +64,13 @@ test('hosted web entry and sign-in share canonical public trust destinations', a
   }));
 
   await page.goto('/');
-  const publicHeading = page.getByRole('heading', { name: 'See your progress.', level: 1, exact: true });
+  const publicHeading = page.getByRole('heading', { name: 'See past daily weight swings.', level: 1, exact: true });
   await expect(publicHeading).toBeVisible();
-  await expect(page.getByTestId('hosted-landing-trust')).toContainText('Your account stays under your control.');
+  await expect(page.getByRole('img', { name: /^Example weight trend over 28 days/ })).toBeVisible();
   await expectLink(page, 'Privacy policy', CALIBRATE_PRODUCT_LINKS.privacy);
   await expectLink(page, 'Terms of service', CALIBRATE_PRODUCT_LINKS.terms);
   await expectLink(page, 'Support', CALIBRATE_PRODUCT_LINKS.support);
+  await expectLink(page, 'Account deletion', '/account-deletion');
   await expect(page.getByRole('main')).not.toContainText(/\b(?:API|OTA|runtime|server URL)\b/i);
   await expectNoHorizontalOverflow(page);
   await expectHorizontallyCentered(page, page.getByTestId('hosted-landing-primary'));

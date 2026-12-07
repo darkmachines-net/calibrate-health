@@ -389,9 +389,9 @@ test('production export boots to the signed-out shell at each release viewport',
 
   await expect(page).toHaveURL((url) => url.pathname === '/');
   await expect(page).toHaveTitle('Calibrate - Private calorie tracking');
-  await expect(page.getByRole('heading', { name: 'See your progress.', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'See past daily weight swings.', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign in with email', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Create Calibrate account', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Create account', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Privacy policy', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Account deletion', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);

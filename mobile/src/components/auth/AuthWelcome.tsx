@@ -8,7 +8,7 @@ import { useAuth, type PendingProviderRegistration } from '../../auth/AuthContex
 import { authEntryHref, type AuthEntryParams } from '../../auth/authEntryHref';
 import { SocialAuthButtons } from '../../auth/SocialAuthButtons';
 import { socialAuthErrorMessage } from '../../auth/socialAuthErrors';
-import { TABLET_LAYOUT_BREAKPOINT } from '../../layout/adaptiveLayout';
+import { usesTabletLayout } from '../../layout/adaptiveLayout';
 import { interaction, spacing, useAppTheme } from '../../theme';
 import { AppButton } from '../AppButton';
 import { AppText } from '../AppText';
@@ -16,9 +16,13 @@ import { CalibrateLogo } from '../CalibrateLogo';
 import { Screen } from '../Screen';
 import { ProviderRegistration } from './ProviderRegistration';
 import { WelcomeCalories } from './WelcomeCalories';
+import { WelcomeWeightTrend } from './WelcomeWeightTrend';
 
 // Keep the gauge proportional to the compact wordmark.
 const BRAND_MARK_SIZE = 28;
+// Scale the browser hero and its actions independently of the app's screen headings.
+const HERO_DESKTOP_WIDTH = 960;
+const INLINE_ACTIONS_WIDTH = 360;
 const TRUST_LINKS = [
     { href: CALIBRATE_PRODUCT_LINKS.privacy, label: 'Privacy policy' },
     { href: CALIBRATE_PRODUCT_LINKS.terms, label: 'Terms of service' },
@@ -33,13 +37,13 @@ type Props = {
 /** Present one entry point per available provider and keep email actions reachable on every server. */
 export function AuthWelcome({ browser = false, params }: Props) {
     const { colors } = useAppTheme();
-    const { width } = useWindowDimensions();
+    const { width, fontScale } = useWindowDimensions();
     const { serverUrl, authError, signInWithProvider } = useAuth();
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [pending, setPending] = useState<PendingProviderRegistration | null>(null);
     const attempt = useRef<AbortController | null>(null);
-    const wide = browser && width >= TABLET_LAYOUT_BREAKPOINT;
+    const wide = browser && usesTabletLayout(width, fontScale);
 
     useEffect(() => () => attempt.current?.abort(), []);
 
@@ -79,46 +83,65 @@ export function AuthWelcome({ browser = false, params }: Props) {
         />;
     }
 
+    let heroTitleStyle = styles.heroTitle;
+    if (wide) heroTitleStyle = width >= HERO_DESKTOP_WIDTH ? styles.heroTitleDesktop : styles.heroTitleTablet;
+
+    const actions = (
+        <View style={[
+            styles.actions,
+            browser && styles.browserActions,
+            browser && width >= INLINE_ACTIONS_WIDTH && styles.inlineActions
+        ]} testID={browser ? 'hosted-landing-actions' : undefined}>
+            {!browser && <SocialAuthButtons serverUrl={serverUrl} disabled={busy} onPress={(provider) => void startProvider(provider)}>
+                <View style={styles.divider}>
+                    <View style={[styles.rule, { backgroundColor: colors.outlineVariant }]} />
+                    <AppText variant="caption">or use email</AppText>
+                    <View style={[styles.rule, { backgroundColor: colors.outlineVariant }]} />
+                </View>
+            </SocialAuthButtons>}
+            {busy && <AppText accessibilityLiveRegion="polite" variant="muted">Signing in...</AppText>}
+            {(error || authError) && <AppText accessibilityRole="alert" style={[browser && styles.browserError, { color: colors.danger }]}>
+                {error ?? authError}
+            </AppText>}
+            <Link href={authEntryHref('register', params)} asChild>
+                <AppButton title={browser ? 'Create account' : 'Create Calibrate account'} accessibilityRole="link" disabled={busy} />
+            </Link>
+            <Link href={authEntryHref('email', params)} push asChild>
+                <AppButton title="Sign in with email" variant="secondary" accessibilityRole="link" disabled={busy} />
+            </Link>
+        </View>
+    );
+
     return (
         <Screen safeTop contentWidth={wide ? 'wide' : 'form'} style={styles.screen} testID={browser ? 'hosted-landing' : 'auth-welcome'}>
             <View style={styles.brand}>
                 <CalibrateLogo size={BRAND_MARK_SIZE} />
                 <AppText variant="section">calibrate</AppText>
             </View>
-            <View style={[styles.body, wide && styles.bodyWide]} testID={browser ? 'hosted-landing-primary' : undefined}>
-                <View style={[styles.hero, wide && styles.heroWide]}>
-                    <AppText variant="page" nativeID="route-focus-title" accessibilityRole="header" aria-level={1}>
-                        See your progress.
+            <View style={[styles.body, browser && styles.browserBody, wide && styles.bodyWide]}
+                testID={browser ? 'hosted-landing-primary' : undefined}>
+                <View style={[styles.hero, wide && styles.column]}>
+                    <AppText variant="page" nativeID="route-focus-title" accessibilityRole="header" aria-level={1}
+                        style={browser ? heroTitleStyle : undefined}>
+                        {browser ? 'See past daily weight swings.' : 'See your progress.'}
                     </AppText>
-                    <AppText variant="muted">Log meals and weight. See how each day adds up toward your goal.</AppText>
-                    <WelcomeCalories />
-                    {browser && <AppText variant="caption" testID="hosted-install-copy">
-                        Use Calibrate in your browser or install it from a supported browser.
-                    </AppText>}
+                    {browser ? <>
+                        <AppText style={{ color: colors.onSurfaceVariant }}>
+                            Calibrate estimates the underlying trend in your weigh-ins and shows how it compares with your goal.
+                        </AppText>
+                        {actions}
+                    </> : <>
+                        <AppText variant="muted">Log meals and weight. See how each day adds up toward your goal.</AppText>
+                        <WelcomeCalories />
+                    </>}
                 </View>
-                <View style={[styles.actions, wide && styles.actionsWide]} testID={browser ? 'hosted-landing-actions' : undefined}>
-                    {!browser && <SocialAuthButtons serverUrl={serverUrl} disabled={busy} onPress={(provider) => void startProvider(provider)}>
-                        <View style={styles.divider}>
-                            <View style={[styles.rule, { backgroundColor: colors.outlineVariant }]} />
-                            <AppText variant="caption">or use email</AppText>
-                            <View style={[styles.rule, { backgroundColor: colors.outlineVariant }]} />
-                        </View>
-                    </SocialAuthButtons>}
-                    {busy && <AppText accessibilityLiveRegion="polite" variant="muted">Signing in...</AppText>}
-                    {(error || authError) && <AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error ?? authError}</AppText>}
-                    <Link href={authEntryHref('register', params)} asChild>
-                        <AppButton title="Create Calibrate account" accessibilityRole="link" disabled={busy} />
-                    </Link>
-                    <Link href={authEntryHref('email', params)} push asChild>
-                        <AppButton title="Sign in with email" variant="secondary" accessibilityRole="link" disabled={busy} />
-                    </Link>
-                </View>
+                {browser ? <View style={wide ? styles.column : undefined}>
+                    <WelcomeWeightTrend spacious={wide} />
+                </View> : actions}
             </View>
-            <View style={styles.footer} testID={browser ? 'hosted-landing-trust' : undefined}>
-                {browser && <AppText variant="caption" style={styles.trustCopy}>
-                    Your account stays under your control. Review signed-in devices, export your data, or delete your account in Settings.
-                </AppText>}
-                <View style={styles.links} testID={browser ? 'hosted-trust-links' : undefined}>
+            <View style={browser && [styles.browserFooter, { borderColor: colors.outlineVariant }]}
+                testID={browser ? 'hosted-landing-trust' : undefined}>
+                <View style={[styles.links, browser && styles.browserLinks]} testID={browser ? 'hosted-trust-links' : undefined}>
                     {TRUST_LINKS.map(({ href, label }) => (
                         <Link key={href} href={href as Href} style={[styles.footerLink, { color: colors.primary }]}>
                             {label}
@@ -137,15 +160,21 @@ const styles = StyleSheet.create({
     screen: { flexGrow: 1 },
     brand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     body: { flexGrow: 1, justifyContent: 'space-between', gap: spacing.xl },
+    browserBody: { justifyContent: 'center' },
     bodyWide: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxl },
     hero: { gap: spacing.md },
-    heroWide: { flex: 1.15, minWidth: 0 },
+    column: { flex: 1, minWidth: 0 },
+    heroTitle: { fontSize: 34, lineHeight: 38, letterSpacing: -1.3, fontWeight: '700' },
+    heroTitleTablet: { fontSize: 44, lineHeight: 48, letterSpacing: -1.9, fontWeight: '700' },
+    heroTitleDesktop: { fontSize: 58, lineHeight: 62, letterSpacing: -2.6, fontWeight: '700' },
     actions: { gap: spacing.sm },
-    actionsWide: { flex: 1, minWidth: 0 },
+    browserActions: { marginTop: spacing.sm },
+    inlineActions: { flexDirection: 'row', flexWrap: 'wrap' },
+    browserError: { width: '100%' },
     divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     rule: { height: StyleSheet.hairlineWidth, flex: 1 },
-    footer: { gap: spacing.xs },
-    trustCopy: { textAlign: 'center' },
+    browserFooter: { borderTopWidth: StyleSheet.hairlineWidth },
+    browserLinks: { justifyContent: 'flex-start' },
     links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: spacing.lg },
     footerLink: {
         minHeight: interaction.minimumTouchTarget,
