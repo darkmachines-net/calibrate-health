@@ -733,6 +733,7 @@ export type ActivityDaysResponse = {
     days: Array<{
         local_date: string;
         summary: ActivityDaySummary | null;
+        has_records?: boolean;
         records: ActivityRecordEntry[];
     }>;
 };
