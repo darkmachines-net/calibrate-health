@@ -85,10 +85,11 @@ test('MCP food snapshot groups local days and averages only COMPLETE days', asyn
       findMany: async () => []
     },
     foodLog: {
-      findFirst: async () => ({ local_date: day('2026-08-17') }),
-      findMany: async ({ select }) => select?.name
-        ? logs
-        : [...new Map(logs.map((log) => [log.local_date.getTime(), { local_date: log.local_date }])).values()]
+      findMany: async () => logs,
+      groupBy: async () => [...new Set(logs.map(log => log.local_date.getTime()))].map(time => {
+        const calories = logs.filter(log => log.local_date.getTime() === time).map(log => log.calories);
+        return { local_date: new Date(time), _sum: { calories: calories.reduce((a, b) => a + b) }, _min: { calories: Math.min(...calories) } };
+      })
     }
   };
   database.$transaction = async (callback, options) => {

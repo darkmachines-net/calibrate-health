@@ -1,7 +1,7 @@
 /** @file Account-local food-day completion, tracking pauses, and daily tracking state transitions. */
 
 import prisma from '../config/database';
-import { foodDayCalorieComparison, observedFoodDayCalorieComparison, readFoodDayComparison, type FoodDayCalorieComparison } from './foodDayComparison';
+import { calorieTotal, foodDayCalorieComparison, observedFoodDayCalorieComparison, readFoodDayComparison, type FoodDayCalorieComparison } from './foodDayComparison';
 import {
   addUtcDays,
   formatDateToLocalDateString,
@@ -111,16 +111,26 @@ export function serializePause(pause: {
   };
 }
 
-/** Read the account timezone and earliest tracking evidence used to bound inferred food-day history. */
-export async function getTrackingStartDate(
-  userId: number,
-  db: MutationDatabase = prisma
-): Promise<{ date: Date; inferenceDate: Date; timezone: string } | null> {
+/** Day inference depends on the account date even when earlier data was imported. */
+async function getInferenceStart(userId: number, db: MutationDatabase) {
   const user = await db.user.findUnique({
     where: { id: userId },
     select: { created_at: true, timezone: true }
   });
   if (!user) return null;
+  return {
+    inferenceDate: parseLocalDateOnly(formatDateToLocalDateString(user.created_at, user.timezone)),
+    timezone: user.timezone
+  };
+}
+
+/** Read the account timezone and earliest tracking evidence used to bound inferred food-day history. */
+export async function getTrackingStartDate(
+  userId: number,
+  db: MutationDatabase = prisma
+): Promise<{ date: Date; inferenceDate: Date; timezone: string } | null> {
+  const start = await getInferenceStart(userId, db);
+  if (!start) return null;
 
   const [food, metric, day, pause] = await Promise.all([
     db.foodLog.findFirst({
@@ -145,14 +155,12 @@ export async function getTrackingStartDate(
     })
   ]);
 
-  const accountDate = parseLocalDateOnly(formatDateToLocalDateString(user.created_at, user.timezone));
-  const candidates = [accountDate, food?.local_date, metric?.date, day?.local_date, pause?.starts_on].filter(
+  const candidates = [start.inferenceDate, food?.local_date, metric?.date, day?.local_date, pause?.starts_on].filter(
     (value): value is Date => value instanceof Date
   );
   return {
     date: candidates.reduce((earliest, candidate) => (candidate < earliest ? candidate : earliest)),
-    inferenceDate: accountDate,
-    timezone: user.timezone
+    ...start
   };
 }
 
@@ -167,7 +175,7 @@ export async function getEffectiveFoodDay(
     where: { user_id_local_date: { user_id: userId, local_date: localDate } }
   });
   if (stored) return { ...serializeStoredDay(stored), calorie_comparison: await readFoodDayComparison(db, stored, now) };
-  const trackingStart = await getTrackingStartDate(userId, db);
+  const trackingStart = await getInferenceStart(userId, db);
   if (!trackingStart) return null;
 
   const coveringPause = await db.foodTrackingPause.findFirst({
@@ -268,7 +276,7 @@ export async function getEffectiveFoodDayRange(
   now = new Date(),
   db: MutationDatabase = prisma
 ): Promise<FoodDayWire[] | null> {
-  const trackingStart = await getTrackingStartDate(userId, db);
+  const trackingStart = await getInferenceStart(userId, db);
   if (!trackingStart) return null;
   const [storedDays, coveringPauses, foodDates] = await Promise.all([
     db.foodLogDay.findMany({
@@ -283,13 +291,14 @@ export async function getEffectiveFoodDayRange(
       },
       orderBy: { starts_on: 'desc' }
     }),
-    db.foodLog.findMany({
+    db.foodLog.groupBy({
+      by: ['local_date'],
       where: { user_id: userId, local_date: { gte: startDate, lte: endDate } },
-      select: { local_date: true, calories: true }
+      _sum: { calories: true },
+      _min: { calories: true }
     })
   ]);
   const storedByDate = new Map(storedDays.map((day) => [formatDateKey(day.local_date), day]));
-  const foodDateKeys = new Set(foodDates.map((row) => formatDateKey(row.local_date)));
   const needsObservations = storedDays.some(day => (day.status === 'OPEN' || day.status === 'INCOMPLETE') && !day.comparison_captured_at)
     || foodDates.some(row => !storedByDate.has(formatDateKey(row.local_date)));
   const observations = needsObservations ? await db.dailyCaloriePlan.findMany({
@@ -300,8 +309,7 @@ export async function getEffectiveFoodDayRange(
   const totals = new Map<string, number>();
   for (const food of foodDates) {
     const key = formatDateKey(food.local_date);
-    const calories = Number.isSafeInteger(food.calories) && food.calories >= 0 ? food.calories : NaN;
-    totals.set(key, (totals.get(key) ?? 0) + calories);
+    totals.set(key, calorieTotal(food));
   }
   const today = getSafeUtcTodayDateOnlyInTimeZone(trackingStart.timezone, now);
   const days: FoodDayWire[] = [];
@@ -345,7 +353,7 @@ export async function getEffectiveFoodDayRange(
     let status: FoodDayStatus = 'OPEN';
     if (cursor < trackingStart.inferenceDate) {
       source = 'BEFORE_TRACKING_START';
-    } else if (cursor < today && !foodDateKeys.has(dateKey)) {
+    } else if (cursor < today && !totals.has(dateKey)) {
       source = 'INFERRED_EMPTY';
       status = 'INCOMPLETE';
     }
@@ -358,7 +366,7 @@ export async function getEffectiveFoodDayRange(
       is_complete: false,
       completed_at: null,
       updated_at: null,
-      ...(source === 'DEFAULT' && foodDateKeys.has(dateKey) ? {
+      ...(source === 'DEFAULT' && totals.has(dateKey) ? {
         calorie_comparison: observedFoodDayCalorieComparison(observationByDate.get(dateKey), cursor, trackingStart.timezone, totals.get(dateKey) ?? 0, now)
       } : {})
     });

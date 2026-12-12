@@ -12,6 +12,11 @@ export type FoodDayCalorieComparison = {
   captured_at: string;
 };
 
+/** Reject an invalid entry even if the other entries would offset its negative calories. */
+export function calorieTotal(row: { _sum: { calories: number | null }; _min: { calories: number | null } }): number {
+  return (row._min.calories ?? 0) < 0 ? NaN : row._sum.calories ?? 0;
+}
+
 /** Read frozen comparisons or retained daily observations, never today's settings for a past date. */
 export async function readFoodDayComparison(db: MutationDatabase, day: FoodLogDay, now = new Date()): Promise<FoodDayCalorieComparison | null> {
   if (day.status === 'PAUSED') return null;
@@ -24,12 +29,11 @@ export async function readFoodDayComparison(db: MutationDatabase, day: FoodLogDa
     comparison = observedFoodDayCalorieComparison(observed, day.local_date, user?.timezone, 0, now);
   }
   if (!comparison) return null;
-  const entries = await db.foodLog.findMany({
+  const consumed = calorieTotal(await db.foodLog.aggregate({
     where: { user_id: day.user_id, local_date: day.local_date },
-    select: { calories: true }
-  });
-  const consumed = entries.reduce((total, entry) =>
-    total + (Number.isSafeInteger(entry.calories) && entry.calories >= 0 ? entry.calories : NaN), 0);
+    _sum: { calories: true },
+    _min: { calories: true }
+  }));
   return foodDayCalorieComparison({
     comparison_target_kcal: comparison.target_kcal,
     comparison_maintenance_kcal: comparison.maintenance_kcal,

@@ -153,7 +153,7 @@ test('food-days route: GET /range returns inclusive day statuses for start/end',
       }
     },
     user: { findUnique: async () => ({ created_at: new Date('2025-01-01T00:00:00Z'), timezone: 'UTC' }) },
-    foodLog: { findFirst: async () => null, findMany: async () => [] },
+    foodLog: { groupBy: async () => [] },
     bodyMetric: { findFirst: async () => null },
     foodTrackingPause: { findFirst: async () => null, findMany: async () => [] }
   };
@@ -196,7 +196,7 @@ test('food-days route: GET /range supports month query', async () => {
       findMany: async () => []
     },
     user: { findUnique: async () => ({ created_at: new Date('2025-01-01T00:00:00Z'), timezone: 'UTC' }) },
-    foodLog: { findFirst: async () => null, findMany: async () => [] },
+    foodLog: { groupBy: async () => [] },
     bodyMetric: { findFirst: async () => null },
     foodTrackingPause: { findFirst: async () => null, findMany: async () => [] }
   };
@@ -255,7 +255,7 @@ test('PATCH completion captures its local-day plan once and reopening/recompleti
   let syncPayload;
   const goal = { id: 1, user_id: 7, start_weight_grams: 90000, target_weight_grams: 80000, daily_deficit: 500, calorie_plan_review_status: 'CLEAR', created_at: now };
   const prismaStub = {
-    foodLog: { findMany: async () => [{ calories: 1800 }] },
+    foodLog: { aggregate: async () => ({ _sum: { calories: 1800 }, _min: { calories: 1800 } }) },
     syncChange: { create: async ({data}) => { syncPayload = data.payload; return { id: 1n }; } },
     user: { findUnique: async () => ({ id: 7, timezone: 'UTC', date_of_birth: new Date('1990-01-01Z'), sex: 'MALE', height_mm: 1800, activity_level: 'MODERATE', weight_unit: 'KG', height_unit: 'CM' }) },
     goal: { findFirst: async () => goal },

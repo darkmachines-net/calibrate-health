@@ -543,10 +543,10 @@ test('watch completion publishes saved comparison in its acknowledgement and syn
       upsert: async ({create}) => ({ id: 6, ...create, updated_at: capturedAt,
         comparison_target_kcal: 2000, comparison_maintenance_kcal: 2500, comparison_captured_at: capturedAt })
     },
-    foodLog: { findMany: async ({where}) => {
+    foodLog: { aggregate: async ({where}) => {
       assert.equal(where.user_id, 9);
       assert.equal(where.local_date.toISOString(), '2026-07-11T00:00:00.000Z');
-      return [{calories: 1800}];
+      return { _sum: { calories: 1800 }, _min: { calories: 1800 } };
     } }
   });
   const mutation = service.parseWatchMutation({ type: 'food_day.set_complete',
