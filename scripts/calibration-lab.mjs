@@ -1,4 +1,4 @@
-/** @file calibration lab: Bundles the calibration lab in memory using the shared React Native Web presentation. */
+/** @file Bundle the calibration lab in memory from the shared React Native Web and Expo sources. */
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -15,7 +15,7 @@ const responseAssets = new Map([
   ['/styles.css', { path: resolve(assetDirectory, 'styles.css'), contentType: 'text/css; charset=utf-8' }]
 ]);
 
-/** Bundles the calibration lab in memory using the shared React Native Web presentation. */
+/** Build the browser preview in memory and reject if esbuild fails or produces no JavaScript. */
 export async function buildCalibrationLabBundle() {
   const result = await build({
     absWorkingDir: repositoryRoot,
@@ -48,8 +48,13 @@ export async function buildCalibrationLabBundle() {
       '.png': 'dataurl'
     },
     plugins: [{
-      name: 'browser-only-expo-font-context',
+      name: 'browser-only-expo',
       setup(builder) {
+        // Expo's compiled global declarations import type-only names as runtime values.
+        // Let esbuild erase them from the original TypeScript without changing other Expo modules.
+        builder.onResolve({ filter: /^expo-modules-core$/ }, () => ({
+          path: resolve(dirname(createRequire(import.meta.url).resolve('expo-modules-core/package.json')), 'src/index.ts')
+        }));
         builder.onResolve({ filter: /^node:async_hooks$/ }, () => ({
           path: 'async-hooks-browser-stub',
           namespace: 'calibration-lab'
