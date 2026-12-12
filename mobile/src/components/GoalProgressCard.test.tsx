@@ -1,4 +1,4 @@
-/** @file Regression coverage for Goal Progress Card: GoalProgressCard. */
+/** @file Check legacy scale milestones and trend-based goal progress independently. */
 
 import { fireEvent, render, within } from '@testing-library/react-native';
 import type { GoalEntry } from '@calibrate/api-client';
@@ -97,6 +97,27 @@ describe('GoalProgressCard', () => {
         );
 
         expect(screen.getByText('25% complete')).toBeTruthy();
+    });
+
+    it('waits for trend confirmation after the first scale milestone', async () => {
+        const screen = await render(
+            <GoalProgressCard
+                goal={{
+                    ...GOAL,
+                    completed_on: null,
+                    reached_local_date: '2026-07-22',
+                    projection: { status: 'reached', projected_end_date: null, reason_code: null }
+                }}
+                latestMetric={{ id: 1, date: '2026-07-22', weight: 164.8 }}
+                user={null}
+                useTrendCompletion
+                trendWeight={166}
+            />
+        );
+
+        expect(screen.getByText('Awaiting trend')).toBeTruthy();
+        expect(screen.queryByText('Reached')).toBeNull();
+        expect(screen.queryByText(/Goal reached on/)).toBeNull();
     });
 
     it('keeps a reached goal durable after a later fluctuation and offers the next-goal flow', async () => {

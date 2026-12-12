@@ -719,6 +719,10 @@ router.get('/', async (req, res) => {
     const includeTrend = parseBooleanFlag(req.query.include_trend, false);
     const smoothingDays = parseSmoothingDays(req.query.smoothing);
     const rangeOption = parseRangeOption(req.query.range);
+    const latestOnly = parseBooleanFlag(req.query.latest_only, false);
+    if (latestOnly === undefined || (latestOnly && (includeTrend || smoothingDays !== null))) {
+        return res.status(400).json({ message: 'latest_only requires unsmoothed raw measurements' });
+    }
     if (includeTrend === undefined) {
         return res.status(400).json({ message: 'Invalid include_trend option' });
     }
@@ -834,7 +838,8 @@ router.get('/', async (req, res) => {
 
         const metrics = await prisma.bodyMetric.findMany({
             where: whereClause,
-            orderBy: { date: 'asc' }
+            orderBy: { date: latestOnly ? 'desc' : 'asc' },
+            ...(latestOnly ? { take: 1 } : {})
         });
 
         const metricsWithWeight = smoothingWindowDays

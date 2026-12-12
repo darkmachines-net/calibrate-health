@@ -104,7 +104,7 @@ export const WeightEntrySheet: React.FC<WeightEntrySheetProps> = ({ visible, dat
     const maintenanceCapability = useMaintenanceCapability(visible);
     const weightUnit = formatWeightUnit(user?.weight_unit);
 
-    const metricsQuery = useTrackingMetrics(visible);
+    const metricsQuery = useTrackingMetrics(visible, date);
     const trendQuery = useQuery({
         queryKey: ['mobile-metrics-trend', 'month'],
         queryFn: () => api.getTrendMetrics({ range: 'month' }),

@@ -48,6 +48,14 @@ export function parseWeightToGrams(input: unknown, unit: WeightUnit): number {
   return Math.round(grams);
 }
 
+/** Integer-gram boundary for comparisons after rounding both weights to the displayed tenth. */
+export function reachedWeightFilter(targetGrams: number, unit: WeightUnit, losing: boolean) {
+  const tenths = Math.round(gramsToWeight(targetGrams, unit) * 10);
+  const gramsPerUnit = unit === 'KG' ? 1000 : LB_TO_GRAMS;
+  const cutoff = Math.ceil((tenths + (losing ? 0.5 : -0.5)) * gramsPerUnit / 10);
+  return losing ? { lt: cutoff } : { gte: cutoff };
+}
+
 /**
  * Convert grams back into the user's preferred weight unit with 1 decimal place.
  */

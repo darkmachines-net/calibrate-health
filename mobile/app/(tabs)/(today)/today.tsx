@@ -66,7 +66,7 @@ export default function TodayScreen() {
     const foodDayQuery = useFoodDayStatus(selectedDate);
     const canAddFood = foodDayQuery.data?.status === 'OPEN';
     const isPaused = foodDayQuery.data?.status === 'PAUSED';
-    const metricsQuery = useTrackingMetrics();
+    const metricsQuery = useTrackingMetrics(true, selectedDate);
     const isOnline = useOnlineStatus();
     const hasPendingWeightChange = usePendingWeightMutation();
 
