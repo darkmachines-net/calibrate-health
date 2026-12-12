@@ -594,7 +594,7 @@ async function readWatchSnapshot(options: WatchSnapshotOptions) {
     const now = options.now ?? new Date();
     const user = await tx.user.findUnique({
       where: { id: options.userId },
-      select: { id: true, timezone: true, language: true, weight_unit: true, height_unit: true, sex: true, date_of_birth: true, height_mm: true, activity_level: true }
+      select: { id: true, timezone: true, weight_unit: true, height_unit: true, sex: true, date_of_birth: true, height_mm: true, activity_level: true }
     });
     if (!user) return null;
     const planLocalDateKey = localDateInTimeZone(now, user.timezone);
@@ -602,7 +602,7 @@ async function readWatchSnapshot(options: WatchSnapshotOptions) {
     const localDateKey = planLocalDateKey;
     const localDate = parseLocalDateOnly(localDateKey);
     const operationalTimezone = user.timezone;
-    const planning = await buildStoredCaloriePlanningSnapshot(tx, options.userId, now);
+    const planning = await buildStoredCaloriePlanningSnapshot(tx, options.userId, now, user);
     if (!planning) return null;
     await retainDailyCaloriePlan(tx, planning, now);
     const goal = planning.goal;
@@ -630,9 +630,8 @@ async function readWatchSnapshot(options: WatchSnapshotOptions) {
           select: { id: true }
         })
       : Promise.resolve(null);
-    const [latestWeight, todayWeight, foodAggregate, foodDay, activePause, pinned, recent, undoCandidate, activeReminderRows] = await Promise.all([
+    const [latestWeight, foodAggregate, foodDay, activePause, pinned, recent, undoCandidate, activeReminderRows] = await Promise.all([
       tx.bodyMetric.findFirst({ where: { user_id: options.userId, date: { lte: localDate } }, orderBy: [{ date: 'desc' }, { id: 'desc' }] }),
-      tx.bodyMetric.findUnique({ where: { user_id_date: { user_id: options.userId, date: localDate } } }),
       tx.foodLog.aggregate({ where: { user_id: options.userId, local_date: localDate }, _sum: { calories: true } }),
       tx.foodLogDay.findUnique({ where: { user_id_local_date: { user_id: options.userId, local_date: localDate } } }),
       activePausePromise,
@@ -647,6 +646,8 @@ async function readWatchSnapshot(options: WatchSnapshotOptions) {
     const calorieTarget = caloriePlan.dailyCalorieTarget;
     const defaultMealPeriod = suggestedMealPeriod(now, operationalTimezone);
     const safeLatestWeight = latestWeight && isPolicyWeight(latestWeight.weight_grams) ? latestWeight : null;
+    // The latest reading through today also carries today's body-fat revision when present.
+    const todayWeight = latestWeight?.date.getTime() === localDate.getTime() ? latestWeight : null;
     const safeTodayWeight = todayWeight && isPolicyWeight(todayWeight.weight_grams) ? todayWeight : null;
     const safeGoal = caloriePlan.status === 'available' ? goal : null;
     const goalProgress = buildWatchGoalSnapshot(safeGoal, safeLatestWeight?.weight_grams ?? null);

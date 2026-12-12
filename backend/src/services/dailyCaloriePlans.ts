@@ -3,7 +3,7 @@
 import { Prisma } from '@prisma/client';
 import { CALORIE_POLICY_VERSION, localDateInTimeZone } from '../../../shared/caloriePolicy';
 import { parseLocalDateOnly } from '../utils/date';
-import { buildStoredCaloriePlanningSnapshot, type StoredCaloriePlanningSnapshot } from './caloriePlanning';
+import { buildStoredCaloriePlanningSnapshot, readPlanningProfile, type StoredCaloriePlanningSnapshot } from './caloriePlanning';
 import { lockCaloriePlanningInputs } from './caloriePlanningLock';
 import type { MutationDatabase } from './clientOperations';
 
@@ -53,10 +53,10 @@ export async function observeCurrentCaloriePlan(db: MutationDatabase, userId: nu
 export async function observeFoodActivityPlan(db: MutationDatabase, userId: number, dates: Date[]): Promise<void> {
   await lockCaloriePlanningInputs(db, userId);
   const now = new Date();
-  const user = await db.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+  const user = await readPlanningProfile(db, userId);
   const today = user && localDateInTimeZone(now, user.timezone);
-  if (!today || !dates.some(date => date.toISOString().slice(0, 10) === today)) return;
-  const plan = await buildStoredCaloriePlanningSnapshot(db, userId, now);
+  if (!user || !today || !dates.some(date => date.toISOString().slice(0, 10) === today)) return;
+  const plan = await buildStoredCaloriePlanningSnapshot(db, userId, now, user);
   if (plan) await retainDailyCaloriePlan(db, plan, now);
 }
 

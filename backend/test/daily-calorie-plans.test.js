@@ -106,3 +106,24 @@ test('DST repeated hours retain one date and midnight creates a new observation 
   await observeCurrentCaloriePlan(f.db, 7, new Date('2026-11-02T08:00:00Z'));
   assert.equal(f.db.dailyCaloriePlan.rows.length, 2);
 });
+
+test('nested planning observations guard each account once and reread changed inputs', async () => {
+  const { lockCaloriePlanningInputs } = require('../src/services/caloriePlanningLock');
+  const { db, weight } = fixture();
+  let locks = 0;
+  db.$executeRaw = async () => ++locks;
+  db.$transaction = async fn => fn(db);
+  await Promise.all([lockCaloriePlanningInputs(db, 7), lockCaloriePlanningInputs(db, 7)]);
+  const at = new Date('2026-03-08T06:00:00Z');
+  await observeCurrentCaloriePlan(db, 7, at);
+  weight.weight_grams = 81000;
+  assert.equal((await observeCurrentCaloriePlan(db, 7, at)).latestWeightGrams, 81000);
+  assert.equal(locks, 1);
+  await lockCaloriePlanningInputs(db, 8);
+  await lockCaloriePlanningInputs({ ...db }, 7);
+  assert.equal(locks, 3);
+  const root = { ...db, $connect: async () => {} };
+  await lockCaloriePlanningInputs(root, 7);
+  await lockCaloriePlanningInputs(root, 7);
+  assert.equal(locks, 5);
+});

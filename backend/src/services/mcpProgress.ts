@@ -243,15 +243,13 @@ export async function getRecentFoodLogs(
   const database = options.database ?? prisma;
   const requestedDays = clampDays(options.days, DEFAULT_FOOD_DAYS, MIN_FOOD_DAYS, MAX_FOOD_DAYS);
   const readSnapshot = async (snapshotDatabase: McpProgressDatabase) => {
-    const user = await snapshotDatabase.user.findUnique({
-      where: { id: userId },
-      select: { timezone: true }
-    });
+    const planningSnapshot = await loadPlanningSnapshot(userId, now, snapshotDatabase);
+    const user = planningSnapshot?.user;
     if (!user) return null;
     const timezone = normalizeTimeZone(user.timezone);
     const endDate = getSafeUtcTodayDateOnlyInTimeZone(timezone, now);
     const startDate = addUtcDays(endDate, -(requestedDays - 1));
-    const [effectiveDays, logs, planningSnapshot] = await Promise.all([
+    const [effectiveDays, logs] = await Promise.all([
       getEffectiveFoodDayRange(userId, startDate, endDate, now, snapshotDatabase),
       snapshotDatabase.foodLog.findMany({
       where: { user_id: userId, local_date: { gte: startDate, lte: endDate } },
@@ -265,8 +263,7 @@ export async function getRecentFoodLogs(
         serving_size_quantity_snapshot: true,
         serving_unit_label_snapshot: true
       }
-      }),
-      loadPlanningSnapshot(userId, now, snapshotDatabase)
+      })
     ]);
     return { timezone, startDate, endDate, effectiveDays, logs, planningSnapshot };
   };
@@ -362,23 +359,14 @@ export async function getWeightTrend(
   const database = options.database ?? prisma;
   const requestedDays = clampDays(options.days, DEFAULT_WEIGHT_DAYS, MIN_WEIGHT_DAYS, MAX_WEIGHT_DAYS);
   const readSnapshot = async (snapshotDatabase: McpProgressDatabase) => {
-    const user = await snapshotDatabase.user.findUnique({
-      where: { id: userId },
-      select: { timezone: true, weight_unit: true }
-    });
+    const planningSnapshot = await loadPlanningSnapshot(userId, now, snapshotDatabase);
+    const user = planningSnapshot?.user;
     if (!user) return null;
     const timezone = normalizeTimeZone(user.timezone);
     const weightUnit: WeightUnit = user.weight_unit === 'LB' ? 'LB' : 'KG';
     const asOfDate = getSafeUtcTodayDateOnlyInTimeZone(timezone, now);
     const displayStartDate = addUtcDays(asOfDate, -(requestedDays - 1));
-    const [latestMetric, planningSnapshot] = await Promise.all([
-      snapshotDatabase.bodyMetric.findFirst({
-      where: { user_id: userId, date: { lte: asOfDate } },
-      orderBy: [{ date: 'desc' }, { id: 'desc' }],
-      select: { date: true }
-      }),
-      loadPlanningSnapshot(userId, now, snapshotDatabase)
-    ]);
+    const latestMetric = planningSnapshot?.weightMetric;
     const latestEligibleMetric = latestMetric && latestMetric.date <= asOfDate ? latestMetric : null;
     const trendWindow = latestEligibleMetric
       ? getMaterializedTrendWindowFromLatestDate(latestEligibleMetric.date)
