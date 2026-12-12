@@ -4,7 +4,7 @@
     "slug": "calibrate-health-app",
     "owner": "dark-machines",
     "scheme": "calibrate",
-    "version": "0.2.9",
+    "version": "5.0.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -18,7 +18,7 @@
     ],
     "android": {
       "package": "net.darkmachines.healthtracker",
-      "versionCode": 17,
+      "versionCode": 29,
       "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
@@ -55,7 +55,7 @@
     },
     "ios": {
       "bundleIdentifier": "app.calibratehealth.mobile",
-      "buildNumber": "17",
+      "buildNumber": "29",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -139,7 +139,7 @@
     ],
     "extra": {
       "calibrate": {
-        "nativeReleaseTag": "native-v0.2.9"
+        "nativeReleaseTag": "native-v5.0.0"
       },
       "router": {
         "origin": false
