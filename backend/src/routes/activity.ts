@@ -1,14 +1,12 @@
 /** @file Authenticated Health Connect source-record ingestion, synchronization, and account-scoped activity reads. */
 
 import express from 'express';
-import type { ActivityRecordType as PrismaActivityRecordType } from '@prisma/client';
+import type { ActivityRecordType as PrismaActivityRecordType, Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import {
   ClientOperationConflictError,
   executeIdempotentMutation,
-  parseClientOperationId,
-  recordSyncChange,
-  type MutationDatabase
+  parseClientOperationId
 } from '../services/clientOperations';
 import {
   parseActivityRange,
@@ -157,25 +155,6 @@ function daySummaryData(userId: number, sourceDeviceId: string, summary: ParsedA
   };
 }
 
-async function findSourceRecord(
-  tx: MutationDatabase,
-  userId: number,
-  sourceDeviceId: string,
-  recordType: PrismaActivityRecordType,
-  externalId: string
-) {
-  return tx.activityRecord.findUnique({
-    where: {
-      user_id_source_device_id_record_type_external_id: {
-        user_id: userId,
-        source_device_id: sourceDeviceId,
-        record_type: recordType,
-        external_id: externalId
-      }
-    }
-  });
-}
-
 /** Return activity aggregates and source records for an inclusive account-local date range. */
 router.get('/days', async (req, res) => {
   const user = getAuthenticatedUser(req);
@@ -293,6 +272,10 @@ router.post('/health-connect/sync', async (req, res) => {
           source_device_id: sourceDeviceId,
           record_type: recordType
         };
+        // Daily summaries are shared across devices. Serialize this account before reading the
+        // checkpoint, including the first sync when no checkpoint row exists yet. NO KEY UPDATE
+        // remains compatible with the receipt's foreign-key lock.
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
         const currentState = await tx.healthConnectSyncState.findUnique({
           where: { user_id_source_device_id_record_type: stateKey }
         });
@@ -312,10 +295,9 @@ router.post('/health-connect/sync', async (req, res) => {
 
         let deleted = 0;
         let resetDeleted = 0;
-        let upserted = 0;
+        const events: Prisma.SyncChangeCreateManyInput[] = [];
         let staleIgnored = 0;
         let tombstonedIgnored = 0;
-        let summariesUpserted = 0;
         let summariesStaleIgnored = 0;
 
         if (parsed.replaceWindow) {
@@ -335,106 +317,106 @@ router.post('/health-connect/sync', async (req, res) => {
           // A reset is authoritative for the current Health Connect store. Old deletion ids
           // must not prevent records in the fresh snapshot from being restored.
           await tx.healthConnectTombstone.deleteMany({ where: stateKey });
-          for (const replacedRecord of replacedRecords) {
-            await recordSyncChange({
-              tx,
-              userId: user.id,
-              entityType: 'activity_record',
-              entityId: `${sourceDeviceId}:${recordType}:${replacedRecord.external_id}`,
-              action: 'delete',
-              operationId: claimedOperationId
+          for (const row of replacedRecords) {
+            events.push({
+              user_id: user.id, entity_type: 'activity_record', action: 'delete',
+              entity_id: [sourceDeviceId, recordType, row.external_id].join(':'), operation_id: claimedOperationId
             });
           }
         }
 
-        for (const externalId of parsed.deletedRecordIds) {
-          await tx.healthConnectTombstone.upsert({
-            where: {
-              user_id_source_device_id_record_type_external_id: {
-                ...stateKey,
-                external_id: externalId
-              }
-            },
-            update: {},
-            create: { ...stateKey, external_id: externalId }
+        if (parsed.deletedRecordIds.length) {
+          await tx.healthConnectTombstone.createMany({
+            data: parsed.deletedRecordIds.map(external_id => ({ ...stateKey, external_id })),
+            skipDuplicates: true
           });
           const deletion = await tx.activityRecord.deleteMany({
-            where: { ...stateKey, external_id: externalId }
+            where: { ...stateKey, external_id: { in: parsed.deletedRecordIds } }
           });
-          deleted += deletion.count;
-          await recordSyncChange({
-            tx,
-            userId: user.id,
-            entityType: 'activity_record',
-            entityId: `${sourceDeviceId}:${recordType}:${externalId}`,
-            action: 'delete',
-            operationId: claimedOperationId
+          deleted = deletion.count;
+          for (const id of parsed.deletedRecordIds) {
+            events.push({
+              user_id: user.id, entity_type: 'activity_record', action: 'delete',
+              entity_id: [sourceDeviceId, recordType, id].join(':'), operation_id: claimedOperationId
+            });
+          }
+        }
+
+        // Request parsing enforces unique IDs and dates. Read after resets and deletions.
+        const ids = parsed.upserts.map(record => record.externalId);
+        const where = { ...stateKey, external_id: { in: ids } };
+        const tombstones = new Set(ids.length ? (await tx.healthConnectTombstone.findMany({
+          where, select: { external_id: true }
+        })).map(row => row.external_id) : []);
+        const existingRecords = new Map(ids.length ? (await tx.activityRecord.findMany({
+          where, select: { id: true, external_id: true, source_updated_at: true }
+        })).map(row => [row.external_id, row]) : []);
+        const newRecords = [];
+        const savedRecords = new Map<string, StoredActivityRecord>();
+        for (const source of parsed.upserts) {
+          if (tombstones.has(source.externalId)) {
+            tombstonedIgnored++;
+            continue;
+          }
+          const existing = existingRecords.get(source.externalId);
+          if (existing && existing.source_updated_at >= source.sourceUpdatedAt) {
+            staleIgnored++;
+            continue;
+          }
+          const data = activityRecordData(user.id, sourceDeviceId, recordType, source);
+          if (existing) {
+            savedRecords.set(source.externalId, await tx.activityRecord.update({ where: { id: existing.id }, data }));
+          } else {
+            newRecords.push(data);
+          }
+        }
+        if (newRecords.length) {
+          const inserted = await tx.activityRecord.createManyAndReturn({ data: newRecords });
+          for (const row of inserted) savedRecords.set(row.external_id, row);
+        }
+        // RETURNING order is unspecified. Reconstruct the original event sequence by stable keys.
+        for (const id of ids) {
+          const row = savedRecords.get(id);
+          if (row) events.push({
+            user_id: user.id, entity_type: 'activity_record', entity_id: [sourceDeviceId, recordType, id].join(':'),
+            action: 'upsert', operation_id: claimedOperationId, payload: serializeActivityRecord(row)
           });
         }
 
-        for (const sourceRecord of parsed.upserts) {
-          const tombstone = await tx.healthConnectTombstone.findUnique({
-            where: {
-              user_id_source_device_id_record_type_external_id: {
-                ...stateKey,
-                external_id: sourceRecord.externalId
-              }
-            }
-          });
-          if (tombstone) {
-            tombstonedIgnored += 1;
-            continue;
-          }
-
-          const existing = await findSourceRecord(
-            tx,
-            user.id,
-            sourceDeviceId,
-            recordType,
-            sourceRecord.externalId
-          );
-          if (existing && existing.source_updated_at >= sourceRecord.sourceUpdatedAt) {
-            staleIgnored += 1;
-            continue;
-          }
-          const data = activityRecordData(user.id, sourceDeviceId, recordType, sourceRecord);
-          const saved = existing
-            ? await tx.activityRecord.update({ where: { id: existing.id }, data })
-            : await tx.activityRecord.create({ data });
-          upserted += 1;
-          await recordSyncChange({
-            tx,
-            userId: user.id,
-            entityType: 'activity_record',
-            entityId: `${sourceDeviceId}:${recordType}:${sourceRecord.externalId}`,
-            action: 'upsert',
-            operationId: claimedOperationId,
-            payload: serializeActivityRecord(saved as StoredActivityRecord)
-          });
-        }
-
+        const dates = parsed.daySummaries.map(summary => summary.localDate);
+        const existingDays = new Map(dates.length ? (await tx.activityDaySummary.findMany({
+          where: { user_id: user.id, local_date: { in: dates } },
+          select: { id: true, local_date: true, observed_at: true }
+        })).map(row => [toDateKey(row.local_date), row]) : []);
+        const newDays = [];
+        const savedDays = new Map<string, StoredDaySummary>();
         for (const summary of parsed.daySummaries) {
-          const where = { user_id_local_date: { user_id: user.id, local_date: summary.localDate } };
-          const existing = await tx.activityDaySummary.findUnique({ where });
+          const key = toDateKey(summary.localDate);
+          const existing = existingDays.get(key);
           if (existing && existing.observed_at >= summary.observedAt) {
-            summariesStaleIgnored += 1;
+            summariesStaleIgnored++;
             continue;
           }
           const data = daySummaryData(user.id, sourceDeviceId, summary);
-          const saved = existing
-            ? await tx.activityDaySummary.update({ where, data })
-            : await tx.activityDaySummary.create({ data });
-          summariesUpserted += 1;
-          await recordSyncChange({
-            tx,
-            userId: user.id,
-            entityType: 'activity_day',
-            entityId: toDateKey(summary.localDate),
-            action: 'upsert',
-            operationId: claimedOperationId,
-            payload: serializeDaySummary(saved as StoredDaySummary)
+          if (existing) {
+            savedDays.set(key, await tx.activityDaySummary.update({ where: { id: existing.id }, data }));
+          } else {
+            newDays.push(data);
+          }
+        }
+        if (newDays.length) {
+          const inserted = await tx.activityDaySummary.createManyAndReturn({ data: newDays });
+          for (const row of inserted) savedDays.set(toDateKey(row.local_date), row);
+        }
+        for (const date of dates) {
+          const key = toDateKey(date);
+          const row = savedDays.get(key);
+          if (row) events.push({
+            user_id: user.id, entity_type: 'activity_day', entity_id: key,
+            action: 'upsert', operation_id: claimedOperationId, payload: serializeDaySummary(row)
           });
         }
+        if (events.length) await tx.syncChange.createMany({ data: events });
 
         const now = new Date();
         await tx.healthConnectSyncState.upsert({
@@ -451,12 +433,12 @@ router.post('/health-connect/sync', async (req, res) => {
           status: 200,
           body: {
             record_type: parsed.recordType,
-            upserted,
+            upserted: savedRecords.size,
             deleted,
             reset_deleted: resetDeleted,
             stale_ignored: staleIgnored,
             tombstoned_ignored: tombstonedIgnored,
-            day_summaries_upserted: summariesUpserted,
+            day_summaries_upserted: savedDays.size,
             day_summaries_stale_ignored: summariesStaleIgnored,
             checkpoint_advanced: true
           }

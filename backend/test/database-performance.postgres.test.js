@@ -81,13 +81,13 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     assert.equal(guards.statements, 6); // BEGIN, guard, COMMIT for each transaction.
 
     // Invoke the same final route handlers used by HTTP, without network or auth overhead.
-    async function request(router, method, route, { query = {}, body = {}, headers = {} } = {}) {
+    async function request(router, method, route, { query = {}, body = {}, headers = {}, device = 'phone', file } = {}) {
       const layer = router.stack.find(item => item.route?.path === route && item.route.methods[method]);
       const res = {
-        statusCode: 200, status(code) { this.statusCode = code; return this; },
+        locals: { mobileDeviceId: device }, statusCode: 200, status(code) { this.statusCode = code; return this; },
         json(data) { this.body = data; return this; }
       };
-      await layer.route.stack.at(-1).handle({ user, query, body, headers }, res);
+      await layer.route.stack.at(-1).handle({ user, query, body, headers, file }, res);
       assert.ok(res.statusCode < 400, route + ' failed with ' + res.statusCode);
       return res.body;
     }
@@ -105,6 +105,50 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     }), 1);
     assert.equal(latest.rows, 1);
     assert.equal(latest.value[0].date.getTime(), at(1).getTime());
+
+    const activity = require('../src/routes/activity').default;
+    const sync = (operation, body) => request(activity, 'post', '/health-connect/sync', {
+      headers: { 'x-client-operation-id': operation }, body
+    });
+    const page = {
+      sync_mode: 'incremental', record_type: 'STEPS', previous_changes_token: null, next_changes_token: 'first',
+      upserts: Array.from({ length: 500 }, (_, i) => ({
+        record_id: 'steps-' + i, data_origin: 'synthetic', source_updated_at: '2026-06-01T12:15:00Z',
+        start_time: '2026-06-01T12:00:00Z', end_time: '2026-06-01T12:15:00Z', count: 800
+      })),
+      day_summaries: Array.from({ length: 366 }, (_, i) => ({
+        local_date: at(30 - i).toISOString().slice(0, 10), steps: 1000, observed_at: at(30 - i).toISOString()
+      }))
+    };
+    const ingestion = await measure('maximum Health Connect page', () => sync('health-sync-new', page), 155);
+    assert.equal(ingestion.value.upserted, 500);
+    assert.equal(ingestion.value.day_summaries_upserted, 366);
+    assert.deepEqual(await sync('health-sync-new', page), ingestion.value);
+    assert.equal(await db.syncChange.count({ where: { user_id: user.id } }), 866);
+    const overview = await measure('summary-only activity', () => request(activity, 'get', '/days', {
+      query: { start: '2026-06-01', end: '2026-06-14', include_records: 'false' }
+    }), 2);
+    assert.equal(overview.rows, 15);
+    assert.equal(overview.value.days[0].has_records, true);
+    assert.equal(overview.value.days[0].records.length, 0);
+
+    const eventIds = await db.syncChange.findMany({
+      where: { user_id: user.id }, orderBy: { id: 'asc' }, select: { entity_id: true }
+    });
+    assert.deepEqual(eventIds.slice(0, 500).map(row => row.entity_id),
+      page.upserts.map(row => 'phone:STEPS:' + row.record_id));
+    const publishDay = (device, steps, observed_at) => request(activity, 'post', '/health-connect/sync', {
+      device, headers: { 'x-client-operation-id': 'summary-' + device },
+      body: { ...page, upserts: [], day_summaries: [{ local_date: '2026-06-01', steps, observed_at }] }
+    });
+    await Promise.all([
+      publishDay('device-one', 3000, '2026-06-01T20:00:00Z'),
+      publishDay('device-two', 2000, '2026-06-01T19:00:00Z')
+    ]);
+    const final = await db.activityDaySummary.findUniqueOrThrow({
+      where: { user_id_local_date: { user_id: user.id, local_date: at(1) } }
+    });
+    assert.equal(final.steps, 3000);
 
     const foods = require('../src/routes/myFoods').default;
     await db.myFood.createMany({ data: Array.from({ length: 2000 }, (_, i) => ({
