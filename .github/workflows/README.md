@@ -40,18 +40,22 @@ Validate workflow contracts with `node --test scripts/ci-workflow.test.mjs` and
 
 ## Release
 
-Merges to protected master run **Release** with the beta profile. The shared toolkit
-prepares compatible Android and iOS development clients and hosted updates on the
-development channel, reusing compatible clients. Test the exact source and links in
-the summary, then approve **Approve tested development candidate for beta**. Only
-after approval does it allocate release versions and deliver the server, Android
-phone/Wear pair, iOS/TestFlight and beta OTA. Development previews use the existing
-backend; server changes become available after approval.
+A push to protected `master` runs **Development** for Android and iOS concurrently.
+Use the summary to test the Dev clients against the shared live backend. Manual
+branch previews stay isolated. Only successful push preparation of both platforms
+qualifies that commit for beta.
 
-Manual **Release** dispatches select beta or production. Production uses the production
-OTA channel and creates Play production-track drafts for both phone and Wear; store
-review and rollout remain in Play Console. Beta uses the existing internal tracks.
-Both profiles retain iOS/TestFlight delivery; App Store public release remains separate.
+Manually dispatch **Release** on `master`. The dispatch authorizes either profile.
+Beta uses the dispatch SHA through retries, even after later merges. It deploys
+the live backend as needed and delivers through Play internal testing, TestFlight
+and the beta OTA channel. For production, enter a completed beta's numeric
+`beta_run_id`. The toolkit reuses its tested source, reserves production versions,
+and builds for the production channel. Play submissions are drafts. App Store
+Connect review and public rollout remain manual. If the live server or Terraform
+inputs have changed, release a fresh beta. To skip beta for the dispatch SHA,
+leave the run ID blank and supply an audited `override_reason`. Dev must still
+have succeeded for that SHA. `rebuild` forces compatible native builds.
+
 The immutable shared workflow and package pin in release.yml and package.json own server, native
 and current-runtime OTA selection, version allocation, provider requests and success
 baselines. release.config.json owns Calibrate's metadata, paired builder, deployment
@@ -67,15 +71,14 @@ The shared EAS worker verifies the iOS build identity and submits to TestFlight 
 `app.calibratehealth.mobile`, App Store Connect app `6826924944`. The iOS build number
 is the reserved phone code; automatic build-number increments stay disabled.
 
-After approval, selected server and native artifacts can build concurrently. Both
+After dispatch, selected server and native artifacts can build concurrently. Both
 profiles refresh and plan the shared production Terraform state on every delivery,
 including infrastructure-only changes and live drift. A plan with changes waits for
 the separate `gcp-production-apply` review, then applies that exact saved plan;
 an unchanged plan skips apply. Infrastructure failure blocks server deployment,
 store submission and OTA publication. Server changes then require successful Cloud SQL migration, verified Cloud Run rollout and
 revision-pinned Firebase Hosting health before dependent client publication. Both
-profiles deploy to `https://calibratehealth.app`. Production retains its environment
-approval. The [GCP deployment guide](../../deploy/gcp/README.md) owns infrastructure,
+profiles deploy to `https://calibratehealth.app`. The [GCP deployment guide](../../deploy/gcp/README.md) owns infrastructure,
 federation, [Terraform environment setup](../../deploy/gcp/README.md#terraform-release-environments)
 and rollout boundaries. Infrastructure-only checks do not bump application versions.
 
@@ -103,12 +106,8 @@ organization, where its Actions token can own the package. The old personal-name
 image remains available to existing self-hosted deployments. GCP copies and verifies
 the published digest into its dedicated Artifact Registry before rollout.
 
-The existing reviewer-free `preview` environment prepares development clients and
-performs approved beta publication. The existing `production` environment gates beta
-promotion because approval also authorizes delivery to the deployed backend. Keep
-its required reviewers and protected-branch policy; the toolkit rejects a missing
-reviewer rule. Public-store publication retains `production` approval and submissions
-use the existing protected `play-production` environment.
+Restrict `preview`, `production` and `play-production` to trusted branches without
+additional application reviewers. Keep the Terraform apply review separate.
 Both release profiles use `native-release-signing` and `gcp-production`;
 beta submissions retain `play-internal`. Keep their existing protections and restrict
 protected operations to master. The Development and Release workflows inherit the
@@ -127,10 +126,10 @@ The ios-beta and ios-production submit
 profiles both upload to TestFlight; App Store public release remains a separate provider action.
 
 Keep EAS preview and production public variables aligned with their matching
-`profiles.*.publicEnvironment` in `release.config.json`. Set
+`build.*.env` values in `mobile/eas.json`. Set
 `EXPO_PUBLIC_CALIBRATE_SERVER_URL=https://calibratehealth.app` in the EAS
 preview environment for hosted development previews too. That URL is deliberately
-not fixed in `development.publicEnvironment`, so local Metro can use the worktree API.
+omitted from `build.development.env`, so local Metro can use the worktree API.
 The development variant is set by its build profile; do not set it for beta or production.
 The environment
 job rejects conflicting remote values before reserving versions or starting builds.
@@ -155,7 +154,7 @@ and server health.
 
 ## Development previews
 
-**Development** is a manual workflow dispatched from master. Choose Android or iOS
+For a manual **Development** preview, dispatch from master. Choose Android or iOS
 and `build` for an installable development client plus matching preview, or `update`
 for a preview for an existing compatible client. Source accepts a pushed branch or
 full commit SHA; blank uses the dispatch commit. The toolkit resolves it once and

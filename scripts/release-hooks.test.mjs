@@ -1,4 +1,4 @@
-/** @file Verify metadata stamping, native compatibility, destination isolation, and matching toolkit pins. */
+/** @file Verify submission history, metadata stamping, native compatibility, destination isolation, and matching toolkit pins. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -63,7 +63,7 @@ test('the real Expo SDK ignores stamped versions but retains native compatibilit
   const app=path.join(root,'mobile'),require=createRequire(path.join(app,'package.json'));
   const sdk=require.resolve('@expo/fingerprint');
   const platforms=['android','ios'];
-  const env=sourceEnvironment(config.profiles.production.publicEnvironment);
+  const env=sourceEnvironment(JSON.parse(fs.readFileSync(path.join(root,'mobile/eas.json'))).build.production.env);
   const fingerprint=platform=>JSON.parse(execFileSync(process.execPath,['-e',
     'require(process.argv[1]).createFingerprintAsync(process.cwd(),{platforms:[process.argv[2]],silent:true}).then(x=>console.log(JSON.stringify(x)))',sdk,platform],
     {cwd:app,env:{...env,EAS_BUILD_PLATFORM:platform},encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024}));
@@ -91,7 +91,7 @@ test('configured identity, approval environments and destinations remain explici
   assert.deepEqual(config.server.deployment, { provider: 'gcp', project: 'calibrate-health', region: 'us-central1',
     api: 'calibrate-api', migrationJob: 'calibrate-migrate', hostingSite: 'calibrate-health',
     registry: 'us-central1-docker.pkg.dev/calibrate-health/application/server', origin: 'https://calibratehealth.app', readinessPath: '/api/v1/readyz' });
-  assert.ok(config.profiles.production.approvalEnvironment);assert.equal(config.profiles.production.deployEnvironment,'gcp-production');
+  assert.ok(config.profiles.production.approvalEnvironment);assert.equal(config.deployEnvironment,'gcp-production');
   const eas=JSON.parse(fs.readFileSync(path.join(root,'mobile/eas.json')));
   assert.equal(eas.cli.version,'25.3.0');
   assert.deepEqual(config.mobile.targets.map(t=>t.id),['phone','wear','ios']);
@@ -101,13 +101,13 @@ test('configured identity, approval environments and destinations remain explici
   assert.equal(config.profiles.beta.approvalEnvironment,'preview');
   for (const name of ['beta','production']) {
     const profile=config.profiles[name];
-    assert.equal(profile.channel,name);assert.equal(profile.easProfile,name);
+    assert.equal(eas.build[name].channel,name);
     assert.equal(profile.signingEnvironment,'native-release-signing');
     assert.equal(profile.submitEnvironment,name === 'beta' ? 'play-internal' : 'play-production');
-    assert.equal(profile.deployEnvironment,'gcp-production');assert.equal(profile.submit,true);
-    assert.equal(eas.build[name].environment,profile.environment);
+    assert.equal(config.deployEnvironment,'gcp-production');assert.equal(profile.submit,true);
+    assert.equal(eas.build[name].environment,name === 'beta' ? 'preview' : 'production');
     assert.equal(eas.build[name].distribution,'store');assert.equal(eas.build[name].autoIncrement,false);
-    assert.equal(profile.publicEnvironment.EXPO_PUBLIC_CALIBRATE_SERVER_URL,'https://calibratehealth.app');
+    assert.equal(eas.build[name].env.EXPO_PUBLIC_CALIBRATE_SERVER_URL,'https://calibratehealth.app');
     assert.equal(eas.submit[profile.submitProfiles.ios].ios.ascAppId,'6826924944');
     for (const target of ['phone','wear']) {
       const submit=eas.submit[profile.submitProfiles[target]].android;
@@ -116,7 +116,6 @@ test('configured identity, approval environments and destinations remain explici
       assert.equal(submit.releaseStatus,name === 'beta' ? 'completed' : 'draft');
     }
   }
-  assert.equal(config.development.easProfile,'development');
   assert.equal(eas.build.development.developmentClient,true);
   assert.equal(eas.build.development.channel,undefined);
   assert.equal(config.server.metadataOnNative,true);
@@ -126,10 +125,10 @@ test('both GCP profiles require the same locked infrastructure and a separate ap
   const terraform = { directory: 'deploy/gcp', version: '1.13.5',
     planEnvironment: 'gcp-production-plan', applyEnvironment: 'gcp-production-apply' };
   for (const profile of Object.values(config.profiles)) {
-    assert.deepEqual(profile.terraform, terraform);
-    for (const environment of [profile.approvalEnvironment, profile.deployEnvironment,
+    assert.deepEqual(config.terraform, terraform);
+    for (const environment of [profile.approvalEnvironment, config.deployEnvironment,
       profile.signingEnvironment, profile.submitEnvironment, terraform.planEnvironment,
-      config.development.approvalEnvironment, config.development.promotionEnvironment]) {
+      config.development.approvalEnvironment]) {
       assert.notEqual(terraform.applyEnvironment, environment);
     }
   }
@@ -137,7 +136,7 @@ test('both GCP profiles require the same locked infrastructure and a separate ap
   const backend = fs.readFileSync(path.join(root, terraform.directory, 'versions.tf'), 'utf8');
   assert.match(backend, /backend "gcs"\s*\{\s*bucket = "calibrate-health-tfstate-234661857427"\s*prefix = "application"\s*\}/);
   const workflow = parseYaml(fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8'));
-  assert.equal(workflow.jobs.release.permissions['id-token'], 'write');
+  assert.equal(workflow.permissions['id-token'], 'write');
 });
 
 test('infrastructure-only releases check drift without bumping versions or deploying unchanged apps', () => {
@@ -202,11 +201,10 @@ test('beta promotion and public-store delivery preserve paired reservations and 
   assert.equal(eas.cli.appVersionSource, 'local');
   for (const profile of ['beta', 'production']) {
     const destination = config.profiles[profile];
-    const build = eas.build[destination.easProfile];
-    assert.equal(destination.channel, profile);
+    const build = eas.build[profile];
     assert.equal(build.channel, profile);
     assert.equal(build.autoIncrement, false);
-    assert.deepEqual(build.env, destination.publicEnvironment);
+    assert.equal(build.env.EXPO_UPDATES_CHANNEL, profile);
     for (const target of config.mobile.targets.filter(target => target.platform === 'android')) {
       const submission = eas.submit[destination.submitProfiles[target.id]].android;
       const track = profile === 'beta' ? 'internal' : 'production';
@@ -215,18 +213,17 @@ test('beta promotion and public-store delivery preserve paired reservations and 
     }
   }
   assert.equal(config.development.channel, 'development');
-  assert.equal(config.development.promotionEnvironment, 'production');
+  assert.equal(config.development.promotionEnvironment, undefined);
   assert.equal(config.development.approvalEnvironment, 'preview');
   assert.equal(config.profiles.production.submitEnvironment, 'play-production');
-  assert.notEqual(config.development.approvalEnvironment, config.development.promotionEnvironment);
   assert.deepEqual(config.development.platforms, ['android', 'ios']);
-  const development = eas.build[config.development.easProfile];
+  const development = eas.build.development;
   assert.equal(development.developmentClient, true);
   assert.equal(development.distribution, 'internal');
   assert.equal(development.autoIncrement, false);
   assert.equal(development.channel, undefined);
   assert.equal(development.extends, undefined);
-  assert.deepEqual(development.env, config.development.publicEnvironment);
+  assert.equal(development.env.EXPO_RELEASE_VARIANT, 'development');
 });
 
 test('both workflow callers and the installed package remain pinned to one immutable toolkit commit', () => {
@@ -244,13 +241,34 @@ test('both workflow callers and the installed package remain pinned to one immut
       assert.ok(Object.keys(input).every(key => ['description', 'type', 'options', 'default', 'required'].includes(key)));
     }
     if (name === 'release') {
-      assert.deepEqual(parsed.on.push.branches, [config.defaultBranch]);
+      assert.deepEqual(Object.keys(parsed.on), ['workflow_dispatch']);
+      assert.deepEqual(Object.keys(inputs), ['profile', 'beta_run_id', 'override_reason', 'rebuild']);
+      assert.equal(inputs.profile.default, 'beta');
       assert.deepEqual(inputs.profile.options, ['beta', 'production']);
-      assert.equal(parsed.jobs.release.with.profile, "${{ inputs.profile || 'beta' }}");
+      assert.equal(parsed.jobs.release.with.profile, "${{ inputs.profile }}");
     } else {
-      assert.equal(parsed.on.push, undefined);
+      assert.deepEqual(parsed.on.push.branches, [config.defaultBranch]);
       assert.deepEqual(inputs.platform.options, config.development.platforms);
       assert.equal(parsed.jobs.development.with.source, '${{ inputs.source }}');
     }
   }
+});
+
+for (const native of [true, false]) test('confirmed 3.0.0 survives the next ' + (native ? 'native' : 'server-only') + ' release', async t => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'release-diagnostics-'));
+  t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
+  for (const file of [...config.metadataFiles, 'mobile/eas.json']) {
+    const destination = path.join(copy, file);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(path.join(root, file), destination);
+  }
+  const versions = { server: ['0.98.0'], phone: ['3.0.0'], wear: ['3.0.0'], ios: ['3.0.0'] };
+  stamp(copy, { ...allocation, native, bump: native ? 'minor' : null, versions: { server: '0.99.0', mobile: '3.1.0' } }, versions);
+  const lists = JSON.parse(fs.readFileSync(path.join(copy, 'shared/client-diagnostic-versions.json'))).supported_versions;
+  assert.deepEqual(lists.web, ['0.99.0', '0.98.0']);
+  for (const key of ['android_phone', 'wear_os', 'ios']) {
+    assert.equal(lists[key][native ? 1 : 0], '3.0.0');
+    assert.ok(lists[key].length <= 16);
+  }
+  assert.deepEqual((await checkRepository(copy, native ? {} : versions)).errors, []);
 });

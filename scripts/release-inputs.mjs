@@ -1,6 +1,5 @@
-/** @file Define Calibrate server and platform input boundaries for the shared engine and normalize version mirrors. */
-import { trackedIdentity } from '@darkmachines-net/expo-release';
-const IGNORED = /(^|\/)(__tests__|__mocks__|fixtures|e2e|docs)(\/|$)|(^|\/)src\/(test|androidTest)\/|\.(test|spec)\.[^/]+$|(^|\/)(README[^/]*|AGENTS\.md)$/i;
+/** @file Filter Calibrate server and platform input boundaries for the shared engine and normalize version mirrors. */
+import { productionInput, trackedIdentity } from '@darkmachines-net/expo-release';
 const SERVER_FILES = /^(backend\/|shared\/|packages\/|mobile\/|Dockerfile\.app$|\.dockerignore$|package(?:-lock)?\.json$|scripts\/expo-(?:cli-environment|web-build|web-release)\.mjs$)/;
 const PHONE_FILES = /^(mobile\/|shared\/|packages\/api-client\/|package(?:-lock)?\.json$)/;
 const VERSION_MIRRORS = /^(shared\/(release|client-diagnostic-versions)\.json|backend\/openapi\/v1\.yaml|packages\/api-client\/src\/generated\/v1\.ts)$|(^|\/)package(?:-lock)?\.json$/;
@@ -38,15 +37,14 @@ function applicationContent(file, text) {
 
 /** Classify source inputs conservatively, separating native-only modules from browser entrypoints. */
 function affectsComponent(file, component) {
-  if (IGNORED.test(file)) return false;
+  if (!productionInput(file, ['.'], component === 'ota' ? 'android' : component === 'server' ? 'web' : component)) return false;
   if (component === 'server') {
-    return SERVER_FILES.test(file) && !/\.(native|android|ios)\.[^/]+$/.test(file)
+    return SERVER_FILES.test(file) && !/\.(native)\.[^/]+$/.test(file)
       && !/^mobile\/(android|ios|gradle|plugins|modules)\//.test(file);
   }
   if (component === 'ota' || component === 'ios') {
     if (file === 'shared/client-diagnostic-versions.json') return false;
-    const otherPlatform = component === 'ios' ? /\.android\.[^/]+$/ : /\.ios\.[^/]+$/;
-    return PHONE_FILES.test(file) && !/\.web\.[^/]+$/.test(file) && !otherPlatform.test(file)
+    return PHONE_FILES.test(file)
       && !/^mobile\/(public|android|ios|gradle)\//.test(file);
   }
   throw new Error(`Unknown component: ${component}`);
@@ -56,7 +54,7 @@ function affectsComponent(file, component) {
 /** Hash server, Android OTA, iOS OTA or Wear inputs with platform-specific bundle boundaries. */
 export function applicationIdentity(root, source, component) {
   return trackedIdentity(root, source, {
-    include: file => component === 'wear' ? file.startsWith('wear/') && !IGNORED.test(file) : affectsComponent(file, component),
+    include: file => component === 'wear' ? productionInput(file, ['wear']) : affectsComponent(file, component),
     content: file => (component === 'wear' ? file === 'wear/app/build.gradle.kts' : VERSION_MIRRORS.test(file)) ? 'text' : 'blob',
     normalize: (file, text) => component === 'wear' && file === 'wear/app/build.gradle.kts'
       ? text.replace(/versionCode = \d+/g, 'versionCode = <reserved>').replace(/versionName = "[^"]+"/g, 'versionName = "<reserved>"')

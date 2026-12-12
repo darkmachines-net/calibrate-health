@@ -1,4 +1,4 @@
-/** @file Map Calibrate release metadata and apply shared version ordering to diagnostic compatibility checks. */
+/** @file Derive bounded Calibrate diagnostics from confirmed submissions and apply shared version ordering to diagnostic compatibility checks. */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
@@ -44,8 +44,38 @@ const replaceExactlyOnce = (source, current, replacement, label) => {
   return `${source.slice(0, firstIndex)}${replacement}${source.slice(firstIndex + current.length)}`;
 };
 
-/** Derive every canonical server/web release mirror from the exact parent bytes. */
-export function createServerReleaseReplacements(originals, nextVersion) {
+const targets = { android_phone: 'phone', wear_os: 'wear', ios: 'ios' };
+
+/** Merge confirmed target submissions with the checked-in seed and keep all three diagnostic mirrors identical. */
+function nativeDiagnostics(originals, manifest, diagnostics, confirmed, nextVersion) {
+  let openApi = originals.openApi;
+  let generatedApi = originals.generatedApi;
+  const generatedNewline = generatedApi.includes('\r\n') ? '\r\n' : '\n';
+  /** Render one platform diagnostic enum in the canonical OpenAPI layout. */
+  const openApiLine = (platform, versions) =>
+    `- properties: { platform: { const: ${platform} }, version: { enum: [${versions.join(', ')}] } }`;
+  /** Render the matching generated client diagnostic version union. */
+  const generatedBlock = (platform, versions) => [
+    `platform?: "${platform}";`,
+    '            /** @enum {unknown} */',
+    `            version?: "${versions.join('" | "')}";`
+  ].join(generatedNewline);
+  for (const platform of CLIENT_DIAGNOSTIC_PLATFORMS.filter(value => value !== 'web')) {
+    const current = diagnostics.supported_versions[platform];
+    const minimum = manifest.android[platform === 'wear_os' ? 'wear' : 'mobile'].minimum_supported_version;
+    const next = [...new Set([nextVersion, ...confirmed[targets[platform]] ?? [], ...current])]
+      .filter(version => version && compareSemver(version, minimum) >= 0)
+      .slice(0, MAX_CLIENT_DIAGNOSTIC_VERSIONS_PER_PLATFORM);
+    diagnostics.supported_versions[platform] = next;
+    openApi = replaceExactlyOnce(openApi, openApiLine(platform, current), openApiLine(platform, next), `OpenAPI ${platform} versions`);
+    generatedApi = replaceExactlyOnce(generatedApi, generatedBlock(platform, current), generatedBlock(platform, next), `Generated API ${platform} versions`);
+  }
+
+  return { openApi, generatedApi, diagnostics: formatJson(diagnostics, originals.diagnostics) };
+}
+
+/** Derive server mirrors using the latest confirmed web deployment and per-platform native submissions. */
+export function createServerReleaseReplacements(originals, nextVersion, confirmed = {}) {
   if (!STABLE_SEMVER_PATTERN.test(nextVersion)) {
     throw new Error(`Invalid next stable release version: ${nextVersion}`);
   }
@@ -68,8 +98,9 @@ export function createServerReleaseReplacements(originals, nextVersion) {
   }
 
   manifest.server.version = nextVersion;
-  diagnostics.previous_web_release = currentVersion;
-  diagnostics.supported_versions.web = [nextVersion, currentVersion];
+  const prior = confirmed.server?.[0] ?? currentVersion;
+  diagnostics.previous_web_release = prior;
+  diagnostics.supported_versions.web = [nextVersion, prior];
   rootPackage.version = nextVersion;
   rootLock.version = nextVersion;
   rootLock.packages[''].version = nextVersion;
@@ -78,24 +109,25 @@ export function createServerReleaseReplacements(originals, nextVersion) {
   backendLock.packages[''].version = nextVersion;
 
   const openApiCurrent = `- properties: { platform: { const: web }, version: { enum: [${currentVersion}, ${previousVersion}] } }`;
-  const openApiNext = `- properties: { platform: { const: web }, version: { enum: [${nextVersion}, ${currentVersion}] } }`;
+  const openApiNext = `- properties: { platform: { const: web }, version: { enum: [${nextVersion}, ${prior}] } }`;
   const generatedCurrent = `version?: "${currentVersion}" | "${previousVersion}";`;
-  const generatedNext = `version?: "${nextVersion}" | "${currentVersion}";`;
+  const generatedNext = `version?: "${nextVersion}" | "${prior}";`;
+  const mirrors = nativeDiagnostics(originals, manifest, diagnostics, confirmed);
   return {
     manifest: formatJson(manifest, originals.manifest),
-    diagnostics: formatJson(diagnostics, originals.diagnostics),
+    diagnostics: mirrors.diagnostics,
     rootPackage: formatJson(rootPackage, originals.rootPackage),
     rootLock: formatJson(rootLock, originals.rootLock),
     backendPackage: formatJson(backendPackage, originals.backendPackage),
     backendLock: formatJson(backendLock, originals.backendLock),
     openApi: replaceExactlyOnce(
-      originals.openApi,
+      mirrors.openApi,
       openApiCurrent,
       openApiNext,
       SERVER_RELEASE_FILE_PATHS.openApi
     ),
     generatedApi: replaceExactlyOnce(
-      originals.generatedApi,
+      mirrors.generatedApi,
       generatedCurrent,
       generatedNext,
       SERVER_RELEASE_FILE_PATHS.generatedApi
@@ -130,8 +162,8 @@ const getPath = (value, dottedPath) => dottedPath.split('.').reduce((current, ke
 const CLIENT_DIAGNOSTIC_PLATFORMS = ['web', 'android_phone', 'ios', 'wear_os'];
 const MAX_CLIENT_DIAGNOSTIC_VERSIONS_PER_PLATFORM = 16;
 
-/** Keep the reviewed rollout window synchronized with current releases and the generated API source. */
-export function validateClientDiagnosticVersionContract(manifest, diagnosticVersions, openApiSource) {
+/** Validate the rollout window against confirmed native heads for server-only builds and stamped versions otherwise. */
+export function validateClientDiagnosticVersionContract(manifest, diagnosticVersions, openApiSource, confirmed = {}) {
   const errors = [];
   const platforms = CLIENT_DIAGNOSTIC_PLATFORMS;
   const supported = diagnosticVersions?.supported_versions;
@@ -152,9 +184,9 @@ export function validateClientDiagnosticVersionContract(manifest, diagnosticVers
   }
   const currentVersions = {
     web: manifest?.server?.version,
-    android_phone: manifest?.android?.mobile?.version_name,
-    ios: manifest?.android?.mobile?.version_name,
-    wear_os: manifest?.android?.wear?.version_name
+    android_phone: confirmed[targets.android_phone]?.[0] ?? manifest?.android?.mobile?.version_name,
+    ios: confirmed[targets.ios]?.[0] ?? manifest?.android?.mobile?.version_name,
+    wear_os: confirmed[targets.wear_os]?.[0] ?? manifest?.android?.wear?.version_name
   };
   const minimumVersions = {
     android_phone: manifest?.android?.mobile?.minimum_supported_version,
@@ -293,8 +325,8 @@ const capture = (source, pattern, label, errors) => {
   return match[1];
 };
 
-/** Compare every tracked version mirror against the canonical release manifest. */
-export async function checkRepository(root = REPOSITORY_ROOT) {
+/** Compare tracked mirrors with the manifest and any confirmed native heads on server-only deployments. */
+export async function checkRepository(root = REPOSITORY_ROOT, confirmed = {}) {
   const manifest = await readJson(path.join(root, 'shared', 'release.json'));
   const errors = validateManifest(manifest);
   const [
@@ -328,7 +360,7 @@ export async function checkRepository(root = REPOSITORY_ROOT) {
     readFile(path.join(root, SERVER_RELEASE_FILE_PATHS.openApi), 'utf8'),
     readFile(path.join(root, 'packages', 'api-client', 'src', 'generated', 'v1.ts'), 'utf8')
   ]);
-  errors.push(...validateClientDiagnosticVersionContract(manifest, diagnosticVersions, openApiSource));
+  errors.push(...validateClientDiagnosticVersionContract(manifest, diagnosticVersions, openApiSource, confirmed));
 
   assertMatch(errors, 'package.json version', rootPackage.version, manifest.server.version);
   assertMatch(errors, 'package-lock.json version', rootPackageLock.version, manifest.server.version);
@@ -454,27 +486,7 @@ export function createNativeReleaseReplacements(originals, nextVersion, codes) {
   const mobilePackage = JSON.parse(originals.mobilePackage);
   const mobileApp = JSON.parse(originals.mobileApp);
   const pairingPackage = JSON.parse(originals.pairingPackage);
-  let openApi = originals.openApi;
-  let generatedApi = originals.generatedApi;
-  const generatedNewline = generatedApi.includes('\r\n') ? '\r\n' : '\n';
-  /** Render one platform diagnostic enum in the canonical OpenAPI layout. */
-  const openApiLine = (platform, versions) =>
-    `- properties: { platform: { const: ${platform} }, version: { enum: [${versions.join(', ')}] } }`;
-  /** Render the matching generated client diagnostic version union. */
-  const generatedBlock = (platform, versions) => [
-    `platform?: "${platform}";`,
-    '            /** @enum {unknown} */',
-    `            version?: "${versions.join('" | "')}";`
-  ].join(generatedNewline);
-  for (const platform of CLIENT_DIAGNOSTIC_PLATFORMS.filter(value => value !== 'web')) {
-    const current = diagnostics.supported_versions[platform];
-    const next = [nextVersion, ...current.filter(version => version !== nextVersion)]
-      .slice(0, MAX_CLIENT_DIAGNOSTIC_VERSIONS_PER_PLATFORM);
-    diagnostics.supported_versions[platform] = next;
-    openApi = replaceExactlyOnce(openApi, openApiLine(platform, current), openApiLine(platform, next), `OpenAPI ${platform} versions`);
-    generatedApi = replaceExactlyOnce(generatedApi, generatedBlock(platform, current), generatedBlock(platform, next), `Generated API ${platform} versions`);
-  }
-
+  const mirrors = nativeDiagnostics(originals, manifest, diagnostics, {}, nextVersion);
   manifest.android.mobile.version_name = nextVersion;
   manifest.android.mobile.version_code = mobileVersionCode;
   manifest.android.mobile.native_release_tag = nextNativeTag;
@@ -522,15 +534,13 @@ export function createNativeReleaseReplacements(originals, nextVersion, codes) {
 
   return {
     manifest: formatJson(manifest, originals.manifest),
-    diagnostics: formatJson(diagnostics, originals.diagnostics),
     rootLock: formatJson(rootLock, originals.rootLock),
     mobilePackage: formatJson(mobilePackage, originals.mobilePackage),
     mobileApp: formatJson(mobileApp, originals.mobileApp),
     pairingPackage: formatJson(pairingPackage, originals.pairingPackage),
     pairingGradle,
     wearGradle,
-    openApi,
-    generatedApi
+    ...mirrors
   };
 }
 
