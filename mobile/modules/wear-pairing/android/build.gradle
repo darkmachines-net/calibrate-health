@@ -5,13 +5,13 @@ plugins {
 }
 
 group = 'app.calibratehealth'
-version = '0.2.9'
+version = '6.0.0'
 
 android {
   namespace 'app.calibratehealth.wearpairing'
   defaultConfig {
-    versionCode 17
-    versionName '0.2.9'
+    versionCode 31
+    versionName '6.0.0'
   }
 }
 
