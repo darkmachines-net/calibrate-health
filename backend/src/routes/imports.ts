@@ -2,9 +2,10 @@
 
 import express from 'express';
 import multer from 'multer';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { parseWeightToGrams, isWeightUnit, type WeightUnit } from '../utils/units';
+import { MS_PER_MINUTE } from '../utils/time';
 import { isPolicyWeight } from '../../../shared/caloriePolicy';
 import { markCurrentCaloriePlanForReviewIfUnsafe } from '../services/caloriePlanReview';
 import { lockCaloriePlanningInputs } from '../services/caloriePlanningLock';
@@ -14,7 +15,6 @@ import { getSafeUtcTodayDateOnlyInTimeZone, parseLocalDateOnly } from '../utils/
 import { refreshMaterializedWeightTrendsBestEffort } from '../services/materializedWeightTrend';
 import { reconcileGoalsAfterWeight } from '../services/goalAssessment';
 import {
-  buildImportTimestamp,
   inferLoseItWeightUnit,
   partitionLoseItWeightImportsByAsOfDate,
   parseLoseItExport,
@@ -30,8 +30,8 @@ const router = express.Router();
 
 const MAX_LOSE_IT_ZIP_BYTES = 25 * 1024 * 1024; // Protects memory usage for zip parsing.
 const FOOD_INSERT_BATCH_SIZE = 250; // Keeps createMany payloads small for Prisma + Postgres.
-const FOOD_DELETE_BATCH_SIZE = 200; // Keeps deleteMany IN lists manageable.
-const WEIGHT_UPSERT_BATCH_SIZE = 50; // Throttle upsert batches to avoid overloading the DB.
+const FOOD_DATE_BATCH_SIZE = 200; // Keeps deleteMany IN lists manageable.
+const WEIGHT_BATCH_SIZE = 250; // Bound parameter counts for per-date weights and body fat.
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -142,22 +142,18 @@ router.post('/loseit/execute', upload.single('file'), async (req, res) => {
 
   const bodyFatByDate = new Map(parsed.bodyFat.map((entry) => [entry.localDate, entry.value]));
 
-  const foodLogsToInsert = await resolveFoodLogsToInsert({
-    userId: user.id,
-    imports: parsed.foodLogs,
-    conflictMode: options.value.foodConflictMode,
-  });
-
-  for (const batch of chunkArray(foodLogsToInsert.rows, FOOD_INSERT_BATCH_SIZE)) {
-    if (batch.length === 0) continue;
-    await prisma.foodLog.createMany({ data: batch });
-  }
-
-  const importedFoodLogs = foodLogsToInsert.rows.length;
-  const skippedFoodLogs = foodLogsToInsert.skippedCount;
-
   const weightResult = await prisma.$transaction(async (tx) => {
     await lockCaloriePlanningInputs(tx, user.id);
+    const food = await resolveFoodLogsToInsert({
+      database: tx,
+      userId: user.id,
+      imports: parsed.foodLogs,
+      conflictMode: options.value.foodConflictMode
+    });
+    for (const batch of chunkArray(food.rows, FOOD_INSERT_BATCH_SIZE)) {
+      await tx.foodLog.createMany({ data: batch });
+    }
+
     const currentUser = await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: { timezone: true } });
     const today = getSafeUtcTodayDateOnlyInTimeZone(currentUser.timezone);
     const partitionedWeights = partitionLoseItWeightImportsByAsOfDate(parsed.weights, today);
@@ -181,8 +177,13 @@ router.post('/loseit/execute', upload.single('file'), async (req, res) => {
       await reconcileGoalsAfterWeight(tx, user.id, currentUser.timezone, today, undefined, earliest);
     }
     if (correctedGoal) await recordCorrectedGoalStartingWeight(tx, user.id, correctedGoal.id);
-    return { ...result, futureCount: partitionedWeights.future.length, invalidCount: boundedWeights.invalid.length };
-  });
+    return {
+      ...result, futureCount: partitionedWeights.future.length, invalidCount: boundedWeights.invalid.length,
+      importedFoodLogs: food.rows.length, skippedFoodLogs: food.skippedCount
+    };
+  }, { timeout: MS_PER_MINUTE });
+
+  const { importedFoodLogs, skippedFoodLogs } = weightResult;
 
   const importedWeights = weightResult.imported;
   const updatedWeights = weightResult.updated;
@@ -266,12 +267,12 @@ async function countExistingFoodDays(userId: number, importDates: Set<string>): 
   const { minDate, maxDate } = computeDateRangeAsDates(importDates);
   if (!minDate || !maxDate) return 0;
 
-  const existing = await prisma.foodLog.findMany({
+  const existing = await prisma.foodLog.groupBy({
+    by: ['local_date'],
     where: {
       user_id: userId,
       local_date: { gte: minDate, lte: maxDate },
     },
-    select: { local_date: true },
   });
 
   const existingDates = new Set(existing.map((row) => formatUtcDateKey(row.local_date)));
@@ -309,6 +310,7 @@ async function countExistingWeightDays(userId: number, importDates: Set<string>)
  * Build createMany rows for food logs, respecting conflict mode semantics.
  */
 async function resolveFoodLogsToInsert(opts: {
+  database: MutationDatabase;
   userId: number;
   imports: LoseItFoodLogImport[];
   conflictMode: FoodConflictMode;
@@ -322,19 +324,33 @@ async function resolveFoodLogsToInsert(opts: {
     dateMap.set(entry.localDate, entry.localDateValue);
   }
 
-  if (opts.conflictMode === 'REPLACE') {
-    for (const batch of chunkArray(Array.from(dateMap.values()), FOOD_DELETE_BATCH_SIZE)) {
-      await prisma.foodLog.deleteMany({
-        where: { user_id: opts.userId, local_date: { in: batch } },
+  const existingByDate = new Map<string, Set<string>>();
+  for (const batch of chunkArray([...dateMap.values()], FOOD_DATE_BATCH_SIZE)) {
+    const where = { user_id: opts.userId, local_date: { in: batch } };
+    if (opts.conflictMode === 'REPLACE') {
+      await opts.database.foodLog.deleteMany({ where });
+    } else if (opts.conflictMode === 'SKIP') {
+      const dates = await opts.database.foodLog.groupBy({ by: ['local_date'], where });
+      for (const row of dates) existingByDate.set(formatUtcDateKey(row.local_date), new Set());
+    } else {
+      const previous = await opts.database.foodLog.findMany({
+        where,
+        select: {
+          local_date: true, meal_period: true, name: true, calories: true,
+          servings_consumed: true, serving_unit_label_snapshot: true
+        }
       });
+      for (const row of previous) {
+        const localDate = formatUtcDateKey(row.local_date);
+        const fingerprints = existingByDate.get(localDate) ?? new Set<string>();
+        fingerprints.add(buildFoodFingerprint({
+          localDate, mealPeriod: row.meal_period, name: row.name, calories: row.calories,
+          servingsConsumed: row.servings_consumed, servingUnitLabel: row.serving_unit_label_snapshot
+        }));
+        existingByDate.set(localDate, fingerprints);
+      }
     }
   }
-
-  const existingByDate = await buildExistingFoodFingerprintMap({
-    userId: opts.userId,
-    dateValues: Array.from(dateMap.values()),
-    includeFingerprints: opts.conflictMode === 'MERGE',
-  });
 
   const rows: Prisma.FoodLogCreateManyInput[] = [];
   let skippedCount = 0;
@@ -375,63 +391,9 @@ async function resolveFoodLogsToInsert(opts: {
   return { rows, skippedCount };
 }
 
-/**
- * Build a map of existing food log fingerprints by local date for merge deduping.
- */
-async function buildExistingFoodFingerprintMap(opts: {
-  userId: number;
-  dateValues: Date[];
-  includeFingerprints: boolean;
-}): Promise<Map<string, Set<string>>> {
-  const result = new Map<string, Set<string>>();
-  if (opts.dateValues.length === 0) return result;
-
-  const minDate = opts.dateValues.reduce((min, value) => (value < min ? value : min));
-  const maxDate = opts.dateValues.reduce((max, value) => (value > max ? value : max));
-
-  const existing = await prisma.foodLog.findMany({
-    where: {
-      user_id: opts.userId,
-      local_date: { gte: minDate, lte: maxDate },
-    },
-    select: {
-      local_date: true,
-      meal_period: true,
-      name: true,
-      calories: true,
-      servings_consumed: true,
-      serving_unit_label_snapshot: true,
-    },
-  });
-
-  for (const row of existing) {
-    const dateKey = formatUtcDateKey(row.local_date);
-    const set = result.get(dateKey) ?? new Set<string>();
-    if (opts.includeFingerprints) {
-      const fingerprint = buildFoodFingerprint({
-        localDate: dateKey,
-        localDateValue: row.local_date,
-        entryTimestamp: buildImportTimestamp(row.local_date),
-        mealPeriod: row.meal_period,
-        name: row.name,
-        calories: row.calories,
-        servingsConsumed: row.servings_consumed ?? null,
-        servingUnitLabel: row.serving_unit_label_snapshot ?? null,
-        servingSizeQuantity: null,
-        caloriesPerServing: null,
-      });
-      set.add(fingerprint);
-    }
-    result.set(dateKey, set);
-  }
-
-  return result;
-}
-
-/**
- * Create a deterministic key for comparing food log rows during merge.
- */
-function buildFoodFingerprint(entry: LoseItFoodLogImport): string {
+/** Compare only immutable fields shared by the export and the historical log. */
+function buildFoodFingerprint(entry: Pick<LoseItFoodLogImport,
+  'localDate' | 'mealPeriod' | 'name' | 'calories' | 'servingsConsumed' | 'servingUnitLabel'>): string {
   const normalizedName = entry.name.trim().toLowerCase();
   const servingsKey = entry.servingsConsumed !== null ? roundForFingerprint(entry.servingsConsumed) : '';
   const unitKey = entry.servingUnitLabel ? entry.servingUnitLabel.trim().toLowerCase() : '';
@@ -455,18 +417,15 @@ async function applyWeightImports(opts: {
     return { imported: 0, updated: 0, skipped: 0, bodyFatUpdated: 0, baselineWeightGrams: null };
   }
 
-  const dateValues = opts.imports.map((entry) => entry.localDateValue);
-  const minDate = dateValues.reduce((min, value) => (value < min ? value : min));
-  const maxDate = dateValues.reduce((max, value) => (value > max ? value : max));
-
-  const existing = await opts.database.bodyMetric.findMany({
-    where: { user_id: opts.userId, date: { gte: minDate, lte: maxDate } },
-    select: { id: true, date: true, body_fat_percent: true },
-  });
-
   const existingByDate = new Map<string, { id: number; bodyFat: number | null }>();
-  for (const row of existing) {
-    existingByDate.set(formatUtcDateKey(row.date), { id: row.id, bodyFat: row.body_fat_percent });
+  for (const batch of chunkArray(opts.imports, WEIGHT_BATCH_SIZE)) {
+    const existing = await opts.database.bodyMetric.findMany({
+      where: { user_id: opts.userId, date: { in: batch.map(entry => entry.localDateValue) } },
+      select: { id: true, date: true, body_fat_percent: true }
+    });
+    for (const row of existing) {
+      existingByDate.set(formatUtcDateKey(row.date), { id: row.id, bodyFat: row.body_fat_percent });
+    }
   }
 
   let imported = 0;
@@ -497,55 +456,49 @@ async function applyWeightImports(opts: {
     }
 
     if (createRows.length > 0) {
-      await opts.database.bodyMetric.createMany({ data: createRows });
+      for (const data of chunkArray(createRows, WEIGHT_BATCH_SIZE)) {
+        await opts.database.bodyMetric.createMany({ data });
+      }
       imported = createRows.length;
       baselineWeightGrams = createRows.find(row => row.date.getTime() === opts.baselineDate.getTime())?.weight_grams ?? null;
     }
 
     if (opts.includeBodyFat) {
-      for (const entry of opts.imports) {
-        const bodyFatValue = opts.bodyFatByDate.get(entry.localDate);
-        if (bodyFatValue === undefined) continue;
-
-        const existingMetric = existingByDate.get(entry.localDate);
-        if (!existingMetric || existingMetric.bodyFat !== null) continue;
-
-        await opts.database.bodyMetric.update({
-          where: { id: existingMetric.id },
-          data: { body_fat_percent: bodyFatValue },
+      for (const batch of chunkArray(opts.imports, WEIGHT_BATCH_SIZE)) {
+        const values = batch.flatMap(entry => {
+          const fat = opts.bodyFatByDate.get(entry.localDate);
+          const metric = existingByDate.get(entry.localDate);
+          return fat !== undefined && metric?.bodyFat === null
+            ? [Prisma.sql`(${metric.id}::int, ${fat}::double precision)`] : [];
         });
-        bodyFatUpdated += 1;
+        if (!values.length) continue;
+        bodyFatUpdated += await opts.database.$executeRaw`
+          UPDATE "BodyMetric" AS metric SET "body_fat_percent" = incoming.fat
+          FROM (VALUES ${Prisma.join(values)}) AS incoming(id, fat)
+          WHERE metric.id = incoming.id AND metric.user_id = ${opts.userId}
+            AND metric.body_fat_percent IS NULL
+        `;
       }
     }
 
     return { imported, updated, skipped, bodyFatUpdated, baselineWeightGrams };
   }
 
-  const upserts = opts.imports.map((entry) => {
-    const bodyFatValue = opts.includeBodyFat ? opts.bodyFatByDate.get(entry.localDate) : undefined;
-    const updateData: { weight_grams: number; body_fat_percent?: number } = {
-      weight_grams: parseWeightToGrams(entry.weightValue, opts.weightUnit),
-    };
-    if (bodyFatValue !== undefined) {
-      updateData.body_fat_percent = bodyFatValue;
-    }
-
-    const createData = {
-      user_id: opts.userId,
-      date: entry.localDateValue,
-      weight_grams: updateData.weight_grams,
-      body_fat_percent: bodyFatValue ?? null,
-    };
-
-    return opts.database.bodyMetric.upsert({
-      where: { user_id_date: { user_id: opts.userId, date: entry.localDateValue } },
-      update: updateData,
-      create: createData,
+  // The parser keeps one weight per date. A set-based upsert preserves metric IDs and
+  // retains body fat when an export omits it, without a round trip per weigh-in.
+  for (const batch of chunkArray(opts.imports, WEIGHT_BATCH_SIZE)) {
+    const values = batch.map(entry => {
+      const grams = parseWeightToGrams(entry.weightValue, opts.weightUnit);
+      const fat = opts.includeBodyFat ? opts.bodyFatByDate.get(entry.localDate) ?? null : null;
+      return Prisma.sql`(${opts.userId}::int, ${entry.localDate}::date, ${grams}::int, ${fat}::double precision)`;
     });
-  });
-
-  for (const batch of chunkArray(upserts, WEIGHT_UPSERT_BATCH_SIZE)) {
-    await Promise.all(batch);
+    await opts.database.$executeRaw`
+      INSERT INTO "BodyMetric" ("user_id", "date", "weight_grams", "body_fat_percent")
+      VALUES ${Prisma.join(values)}
+      ON CONFLICT ("user_id", "date") DO UPDATE SET
+        "weight_grams" = EXCLUDED."weight_grams",
+        "body_fat_percent" = COALESCE(EXCLUDED."body_fat_percent", "BodyMetric"."body_fat_percent")
+    `;
   }
 
   for (const entry of opts.imports) {
