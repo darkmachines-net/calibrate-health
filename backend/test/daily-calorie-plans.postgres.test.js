@@ -1,4 +1,4 @@
-/** @file Regression coverage for daily calorie plans postgres: daily plan lifecycle through real Postgres and normal phone/Wear handlers. */
+/** @file Verify phone and Wear plan lifecycles, report export and deletion against disposable Postgres data. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -357,15 +357,25 @@ test('daily plan lifecycle through real Postgres and normal phone/Wear handlers'
       assert.equal(await db.dailyCaloriePlan.count({ where: { user_id: user.id, local_date: new Date('2026-07-20Z') } }), 0);
     });
 
-    await t.test('observations export with provenance and cascade when the account is deleted', async () => {
+    await t.test('observations and weekly reports export with provenance and cascade when the account is deleted', async () => {
       const { user } = await seed();
       await profile(user);
+      const evidence = { weighIns: 3 };
+      await db.weeklyProgressReport.createMany({ data: [
+        { user_id: user.id, report_date: new Date('2026-07-19Z'), timezone: user.timezone, status: 'READY',
+          generated_at: new Date(), model: 'test', summary: 'Three entries', highlights: [], next_step: 'Log again', evidence },
+        { user_id: user.id, report_date: new Date('2026-07-12Z'), timezone: user.timezone }
+      ] });
       const exported = await exportAccountData(user.id);
-      assert.equal(exported.version, 11);
+      assert.equal(exported.version, 12);
+      assert.equal(exported.weekly_progress_reports.length, 1);
+      assert.equal(exported.weekly_progress_reports[0].report_date, '2026-07-19');
+      assert.deepEqual(exported.weekly_progress_reports[0].evidence, evidence);
       assert.equal(exported.daily_calorie_plans.length, 1);
       assert.equal(exported.daily_calorie_plans[0].timezone, user.timezone);
       assert.equal(exported.daily_calorie_plans[0].inputs.profile.height_mm, 1800);
       assert.equal(await deleteAccountData(user.id), true);
+      assert.equal(await db.weeklyProgressReport.count({ where: { user_id: user.id } }), 0);
       assert.equal(await db.dailyCaloriePlan.count({ where: { user_id: user.id } }), 0);
     });
   } finally {

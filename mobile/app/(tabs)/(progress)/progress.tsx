@@ -450,7 +450,6 @@ export default function ProgressScreen() {
                 fullWidthBody
                 footer={!goalStatus?.maintenance && !goalStatus?.goal?.completed_on && <PlanCheckSummary
                     onPress={() => setExpandedSection('plan')}
-                    planAvailable={profileQuery.data ? profileQuery.data.calorieSummary.planStatus === 'available' : undefined}
                 />}
             >
                 {({ expanded }) => <WeightTrendPreviewCard
