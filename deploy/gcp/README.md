@@ -383,7 +383,7 @@ not require changing GitHub's subject customization. This follows Google's
 
 Configure `gcp-production` in GitHub, restrict it to master and set
 `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_RELEASE_SERVICE_ACCOUNT` from the matching
-Terraform outputs. Retain the existing upstream release approvals; the deployment
+Terraform outputs. Manual dispatch authorizes delivery. The deployment
 environment should have no additional reviewer or wait timer. Both profiles share this
 server while retaining separate native/OTA channels and success baselines. Preserve Calibrate's phone/Wear pair,
 iOS signing, application IDs, version floors and protected production delivery.
@@ -404,7 +404,7 @@ cannot authenticate either new Terraform environment.
 
 1. Create `gcp-production-plan` without reviewers and `gcp-production-apply` with
    required reviewers. Restrict both to `master`. Keep apply separate from the
-   existing `production` beta-promotion approval and `gcp-production` deployment
+   `production` publishing and `gcp-production` deployment
    environment. Do not add an infrastructure gate to the deployment environment.
 2. Plan and apply the separate operator-owned [release-access module](release-access/README.md).
    It provisions `calibrate-tf-plan` and `calibrate-tf-apply`, separate federation

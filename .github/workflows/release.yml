@@ -1,17 +1,19 @@
-# Prepare development candidates and delegate reviewed Terraform and delivery to the package-pinned toolkit.
+# Manually authorize a pinned beta, a tested production promotion or a documented override.
 name: Release
-run-name: ${{ inputs.profile == 'production' && 'Public-store release' || 'Development preview and approved beta release' }}
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
     inputs:
-      profile: { description: 'beta: Play internal testing and TestFlight; production: Play drafts and TestFlight', type: choice, required: true, options: [beta, production], default: beta }
-      rebuild: { description: Force a new native build, type: boolean, default: false }
-permissions: { contents: read }
+      profile: { description: Distribution profile, type: choice, options: [beta, production], default: beta, required: true }
+      beta_run_id: { description: Completed beta run ID for production, type: string, default: '' }
+      override_reason: { description: Reason to release master to production without beta, type: string, default: '' }
+      rebuild: { description: Force a compatible native rebuild, type: boolean, default: false }
+permissions: { actions: read, contents: write, deployments: write, packages: write, id-token: write }
 jobs:
   release:
-    permissions: { contents: write, deployments: write, packages: write, id-token: write }
-    uses: darkmachines-net/expo-release-template/.github/workflows/release.yml@863743087e3012bbc35ca783b58ccceb63110055
-    with: { profile: '${{ inputs.profile || ''beta'' }}', rebuild: '${{ inputs.rebuild || false }}' }
+    uses: darkmachines-net/expo-release-template/.github/workflows/release.yml@911463467ce97eb5b026c05319a0e6be1ccd2f8b
+    with:
+      profile: ${{ inputs.profile }}
+      beta_run_id: ${{ inputs.beta_run_id }}
+      override_reason: ${{ inputs.override_reason }}
+      rebuild: ${{ inputs.rebuild }}
     secrets: inherit

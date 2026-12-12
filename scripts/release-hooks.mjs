@@ -1,4 +1,4 @@
-/** @file Provide Calibrate metadata, bundle identities, paired Gradle build hooks, and artifact checks to the release toolkit. */
+/** @file Provide Calibrate confirmed release metadata, bundle identities, paired Gradle build hooks, and artifact checks to the release toolkit. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -11,13 +11,13 @@ import { readNativeReleaseBuildProvenance } from './native-release-build.mjs';
 import { verifyNativeArtifacts } from './native-artifact-checks.mjs';
 import { inspectBundleRuntime } from './native-runtime-checks.mjs';
 
-/** Stamp allocated metadata, including the reserved phone code as the iOS build number. */
-export function stamp(root, plan) {
+/** Stamp allocated metadata with confirmed diagnostic history, including the reserved phone code as the iOS build number. */
+export function stamp(root, plan, versions = {}) {
   const transform = (files, update) => {
     const current = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, fs.readFileSync(path.join(root, file), 'utf8')]));
     for (const [key, value] of Object.entries(update(current))) fs.writeFileSync(path.join(root, files[key]), value);
   };
-  if (plan.server) transform(SERVER_RELEASE_FILE_PATHS, value => createServerReleaseReplacements(value, plan.versions.server));
+  if (plan.server) transform(SERVER_RELEASE_FILE_PATHS, value => createServerReleaseReplacements(value, plan.versions.server, versions));
   if (plan.native) transform(NATIVE_RELEASE_FILE_PATHS, value => createNativeReleaseReplacements(value, plan.versions.mobile,
     { mobileVersionCode: plan.pair[0], wearVersionCode: plan.pair[1] }));
   if (plan.bump) fs.writeFileSync(path.join(root, 'mobile/release-version.json'), JSON.stringify({ version: plan.versions.mobile }, null, 2) + '\n');
@@ -28,14 +28,14 @@ function run(root, script, args = [], env = process.env) {
   execFileSync(process.execPath, [path.join(root, script), ...args], { cwd: root, env, windowsHide: true, stdio: ['ignore', 2, 2] });
 }
 
-/** Perform only application operations; selection, reservations and provider requests stay shared. */
-export async function applicationHook({ root, action, source, plan, target, directory, baseUrl }) {
+/** Pass confirmed versions to metadata stamping and validation; selection, reservations and provider requests stay shared. */
+export async function applicationHook({ root, action, source, plan, versions, target, directory, baseUrl }) {
   if (action === 'inspect') return { server: applicationIdentity(root, source, 'server'),
     js: { android: applicationIdentity(root, source, 'ota'), ios: applicationIdentity(root, source, 'ios') }, extraNative: hash({ wear: applicationIdentity(root, source, 'wear'),
       builder: trackedIdentity(root, source, { include: file => ['scripts/native-release-build.mjs', 'scripts/native-toolchain.mjs'].includes(file) }) }) };
-  if (action === 'prepare') { stamp(root, plan); return {}; }
+  if (action === 'prepare') { stamp(root, plan, versions); return {}; }
   if (action === 'validate') {
-    const checked = await checkRepository(root);
+    const checked = await checkRepository(root, plan.native || !plan.server ? {} : versions);
     if (checked.errors.length) throw new Error(checked.errors.join('\n'));
     run(root, 'scripts/release-acceptance.mjs', ['verify']); return {};
   }
