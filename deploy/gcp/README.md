@@ -14,7 +14,11 @@ infrastructure review. Bootstrap remains an operator task. No
 application is deployed by default: `image=""`, `serve=false`, `public_access=false`
 and `custom_domain=""`. Supplying an image creates only the migration job; serving,
 public invocation and claiming a domain are separate steps. Provider locks match
-the reviewed Little Say provider versions and include platform checksums.
+the reviewed Little Say provider versions. After updating providers, run
+`terraform providers lock -platform=linux_amd64 -platform=windows_amd64` in each
+affected module (`deploy/gcp`, `bootstrap`, or `release-access`). Review the signed
+checksums for both platforms so read-only initialization works on Linux runners
+and Windows hosts.
 
 ## Validation without an account
 
