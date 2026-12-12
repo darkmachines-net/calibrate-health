@@ -56,6 +56,10 @@ function loadMetricsRouter(prismaStub) {
       findUnique: async () => null,
       findFirst: async () => null,
       findMany: async () => [],
+      aggregate: async () => {
+        const rows = await normalizedPrismaStub.bodyMetric.findMany();
+        return { _min: { date: rows[0]?.date }, _max: { date: rows.at(-1)?.date }, _count: { _all: rows.length } };
+      },
       ...(prismaStub.bodyMetric ?? {})
     },
     goal: {
@@ -1268,6 +1272,12 @@ test('metrics route: paged trend history reads only the display page and shared 
   const overlapping = await readPage(-110, -55);
   const older = await readPage(-400, -345);
   assert.equal(queries.length, 3);
+  const monthly = createRes();
+  await handler({ user: { id: 7, weight_unit: 'KG', timezone: 'UTC' },
+    query: { include_trend: 'true', range: 'month' } }, monthly);
+  assert.equal(monthly.body.meta.total_points, 601);
+  assert.deepEqual(monthly.body.meta.trend_summary.latest_trend, recent.meta.trend_summary.latest_trend);
+  assert.deepEqual(queries.at(-1).OR[0].date, { gte: addUtcDays(today, -28), lte: today });
   for (const query of queries) {
     assert.equal(query.user_id, 7);
     assert.equal(query.OR.length, 2);
