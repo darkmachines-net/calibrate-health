@@ -526,6 +526,7 @@ model FoodLog {
   user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
   /// Optional link to a MyFood item (food/recipe) used to create this entry.
   /// This is informational only; the log remains a snapshot even if the MyFood changes later.
+  /// Migration 0050 indexes non-null links for saved-food deletion.
   my_food_id  Int?
   my_food     MyFood?  @relation(fields: [my_food_id], references: [id], onDelete: SetNull)
   date        DateTime @default(now())
@@ -561,6 +562,7 @@ model FoodLog {
   created_at  DateTime @default(now())
 
   @@index([user_id, local_date])
+  @@index([user_id, created_at(sort: Desc), id(sort: Desc)])
 }
 
 /// Last server-observed plan per local day; separate from food state and Wear revisions.
@@ -716,6 +718,7 @@ model RecipeIngredient {
   calories_total_snapshot Float
 
   /// If source=MY_FOOD, optional link back to the referenced MyFood for traceability only.
+  /// Migration 0050 indexes non-null links for saved-food deletion.
   source_my_food_id Int?
   source_my_food    MyFood? @relation("RecipeIngredientSourceFood", fields: [source_my_food_id], references: [id], onDelete: SetNull)
   /// If source=MY_FOOD, number of ingredient servings used in the recipe (can be fractional).

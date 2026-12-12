@@ -29,6 +29,12 @@ to report content and aggregate evidence. Credentials remain environment-only. T
 
 ## Disposable validation
 
+Set `PERFORMANCE_DATABASE_URL` to a local test database and run
+`npm --prefix backend test -- test/database-performance.postgres.test.js`
+to measure the application queries with a three-connection pool. The test creates
+and drops its own schema. Statement counts and returned rows are regression
+budgets. Timings are diagnostics and vary by host.
+
 `npm run test:db:upgrade` migrates a random isolated schema, seeds representative
 owned data, upgrades it, checks preservation and removes only that schema.
 `npm run test:db:backup-restore` exercises production encrypted backup and guarded
