@@ -437,7 +437,7 @@ router.post('/mobile/login', async (req, res) => {
     try {
         const user = await prisma.user.findFirst({
             where: { email: { equals: email, mode: 'insensitive' } },
-            select: { ...USER_CLIENT_SELECT, password_hash: true, credential_security_version: true }
+            select: { id: true, password_hash: true, credential_security_version: true }
         });
         const version = await verifyAccountPassword(password, user);
         if (!user || version === null) {

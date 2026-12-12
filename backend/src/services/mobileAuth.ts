@@ -272,10 +272,9 @@ export async function authenticateMobileAccessToken(
   const now = new Date();
   const session = await prisma.mobileAuthSession.findUnique({
     where: { access_token_hash: hashMobileToken(token) },
-    include: {
-      user: {
-        select: USER_CLIENT_SELECT
-      }
+    select: {
+      id: true, device_id: true, device_platform: true, revoked_at: true, access_expires_at: true,
+      user: { select: { id: true, timezone: true, language: true, weight_unit: true, height_unit: true } }
     }
   });
 
@@ -285,14 +284,13 @@ export async function authenticateMobileAccessToken(
 
   await prisma.mobileAuthSession.update({
     where: { id: session.id },
-    data: { last_used_at: now }
+    data: { last_used_at: now },
+    select: { id: true }
   });
 
   return {
     ok: true,
-    user: session.device_platform === MobileDevicePlatform.WEAR_OS
-      ? serializeWearAuthPrincipal(session.user)
-      : serializeUserForClient(session.user),
+    user: serializeWearAuthPrincipal(session.user),
     sessionId: session.id,
     deviceId: session.device_id,
     devicePlatform: serializeMobileDevicePlatform(session.device_platform)

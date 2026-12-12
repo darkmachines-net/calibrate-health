@@ -526,16 +526,20 @@ test('mobile auth issues hashed opaque session tokens', async () => {
   assert.equal(payload.user.email, baseUser.email);
 });
 
-test('mobile auth validates bearer access tokens and hydrates the client user', async () => {
+test('mobile auth validates bearer access tokens without fetching profile data or other tokens', async () => {
   let updateCall = null;
   const prismaStub = {
     mobileAuthSession: {
-      findUnique: async () => ({
-        id: 12,
-        revoked_at: null,
-        access_expires_at: new Date(Date.now() + 60_000),
-        user: baseUser
-      }),
+      findUnique: async ({ select }) => {
+        assert.deepEqual(Object.keys(select.user.select).sort(), ['height_unit', 'id', 'language', 'timezone', 'weight_unit']);
+        assert.equal(select.refresh_token_hash, undefined);
+        return {
+          id: 12,
+          revoked_at: null,
+          access_expires_at: new Date(Date.now() + 60_000),
+          user: baseUser
+        };
+      },
       update: async (args) => {
         updateCall = args;
         return { id: args.where.id };

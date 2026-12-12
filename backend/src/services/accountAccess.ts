@@ -7,6 +7,7 @@ import {
 } from '../../../shared/legalVersions';
 import {
   ACCOUNT_ACCESS_SELECT,
+  LEGAL_HISTORY_SELECT,
   serializeAccountAccess,
   type AccountAccess,
   type AccountAccessSource
@@ -62,7 +63,7 @@ export async function getAccountAccess(userId: number): Promise<AccountAccess | 
 export async function getLegalStatus(userId: number): Promise<LegalStatusPayload | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: ACCOUNT_ACCESS_SELECT
+    select: LEGAL_HISTORY_SELECT
   });
   return user ? serializeLegalStatus(user) : null;
 }
