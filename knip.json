@@ -89,7 +89,7 @@
         "src/**/*.ts!",
         "test/**/*.test.ts"
       ],
-      "ignoreFiles": [
+      "entry": [
         "src/generated/v1.ts"
       ]
     },

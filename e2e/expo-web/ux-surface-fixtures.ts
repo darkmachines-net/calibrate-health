@@ -1,4 +1,4 @@
-/** @file ux surface fixtures: Resolves a typed UX locator contract to a test-ID or accessible-role locator. */
+/** @file Supply synthetic API contracts and readiness locators for browser accessibility scans. */
 
 import type { Locator, Page, Route } from '@playwright/test';
 import { expect } from './fixtures';
@@ -44,12 +44,27 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
   });
 }
 
-/** Adds synthetic route-specific API responses needed to exercise accessibility surfaces. */
+/** Enable each tested feature before navigation so accessibility scans exercise the intended route. */
 export async function installAccessibilityApiExtensions(
   page: Page,
   routeId: (typeof ROUTE_IDS)[number],
   surfaceId: string,
 ) {
+  if (routeId === 'goal-setup') {
+    // A legacy server redirects this screen to Progress before the form can be scanned.
+    await page.route('**/api/v1/client-config', route => fulfillJson(route, {
+      api_version: 1, server_version: '1.0.0', capabilities: { maintenance_goals: true },
+    }));
+    await page.route('**/api/v1/goals/status', route => fulfillJson(route, {
+      expected_version: '0'.repeat(64),
+      goal: { id: 7, daily_deficit: 500, target_weight_grams: 82000, completed_on: null },
+      tracking: true, weight_unit: 'KG', starting_weight_grams: 88000,
+      trend: { date: '2026-07-21', weight_grams: 88000, lower_grams: 87000, upper_grams: 89000 },
+      evidence: 'current', target_kcal: 1900, recovery_range: null, maintenance: null,
+      budget_options: [{ offset_kcal: 0, target_kcal: 2400 }],
+      pace_options: [{ dailyDeficit: 500, available: true, dailyCalorieTarget: 1900, reasonCode: null }],
+    }));
+  }
   if (routeId === 'server-admin') {
     await page.route('**/api/v1/server-settings', (route) => fulfillJson(route, {
       is_admin: true, features: { nutrition_label_scanning: false }

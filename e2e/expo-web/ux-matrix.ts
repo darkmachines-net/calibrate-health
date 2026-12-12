@@ -1,4 +1,4 @@
-/** @file Canonical accessibility destinations and overlay actions, including the current goal pace editor. */
+/** @file Canonical accessibility destinations and overlay actions, including loaded goal setup and pace controls. */
 
 import {
   ROUTE_IDS,
@@ -40,6 +40,7 @@ export type UxAccessibilityOverlayCase = {
 
 function routeReadyContract(routeId: RouteId): UxLocatorContract {
   if (routeId === 'root') return { kind: 'test-id', value: 'hosted-landing' };
+  if (routeId === 'goal-setup') return { kind: 'role', role: 'button', name: 'Save goal', exact: true };
   if (routeId === 'weight') {
     return { kind: 'role', role: 'dialog', name: 'Weight entry', exact: true };
   }
