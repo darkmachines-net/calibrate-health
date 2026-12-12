@@ -1,4 +1,4 @@
-/** @file Regression coverage for use Browser Route Focus: useBrowserRouteFocus. */
+/** @file Exercises direct-entry focus and visible route headings among retained browser tabs. */
 
 import { renderHook } from '@testing-library/react-native';
 import { useBrowserRouteFocus } from './useBrowserRouteFocus';
@@ -9,7 +9,19 @@ class FakeElement {
         this.ownerDocument.activeElement = this;
     });
 
-    constructor(private readonly ownerDocument: FakeDocument) {}
+    constructor(
+        private readonly ownerDocument: FakeDocument,
+        private readonly hasLayout = true,
+        private readonly ariaHidden = false
+    ) {}
+
+    getClientRects() {
+        return this.hasLayout ? [{}] : [];
+    }
+
+    closest(selector: string) {
+        return this.ariaHidden && selector === '[aria-hidden="true"]' ? this : null;
+    }
 }
 
 class FakeDocument {
@@ -18,8 +30,12 @@ class FakeDocument {
     readonly body = {};
     readonly routeTitle = new FakeElement(this);
 
-    getElementById(id: string) {
-        return id === 'route-focus-title' ? this.routeTitle : null;
+    readonly inactiveTitle = new FakeElement(this, false);
+    readonly hiddenTitle = new FakeElement(this, true, true);
+
+    querySelectorAll(selector: string) {
+        if (selector !== '[id="route-focus-title"]') return [];
+        return [this.inactiveTitle, this.hiddenTitle, this.routeTitle];
     }
 
     querySelector() {
@@ -55,6 +71,8 @@ describe('useBrowserRouteFocus', () => {
         await hook.rerender({ pathname: '/register', title: 'Create account - Calibrate' });
 
         expect(fakeDocument.title).toBe('Create account - Calibrate');
+        expect(fakeDocument.inactiveTitle.focus).not.toHaveBeenCalled();
+        expect(fakeDocument.hiddenTitle.focus).not.toHaveBeenCalled();
         expect(fakeDocument.routeTitle.tabIndex).toBe(-1);
         expect(fakeDocument.routeTitle.focus).toHaveBeenCalledWith({ preventScroll: true });
         expect(fakeDocument.activeElement).toBe(fakeDocument.routeTitle);
