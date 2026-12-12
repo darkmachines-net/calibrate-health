@@ -111,6 +111,29 @@ test('background pause materialization excludes accounts without current access'
   });
 });
 
+test('pause scan skips current and future pauses and rechecks a resumed pause under the account lock', async () => {
+  const calls = [];
+  const pause = {
+    id: 1, user_id: 7, starts_on: day('2026-07-08'), materialized_through: day('2026-07-10'),
+    user: { timezone: 'America/Los_Angeles' }
+  };
+  await materializeActiveFoodTrackingPauses(new Date('2026-07-11T03:00:00Z'), {
+    foodTrackingPause: { findMany: async () => [
+      pause,
+      { ...pause, id: 2, starts_on: day('2026-07-11'), materialized_through: day('2026-07-09') },
+      { ...pause, id: 3, materialized_through: day('2026-07-09') }
+    ] },
+    $transaction: async run => run({
+      $executeRaw: async () => calls.push('lock'),
+      foodTrackingPause: { findUnique: async ({ where }) => {
+        calls.push(where.id);
+        return { resumed_on: day('2026-07-10') };
+      } }
+    })
+  });
+  assert.deepEqual(calls, ['lock', 3]);
+});
+
 test('pause lifecycle materializes dates, preserves an explicit override, and reopens resume day', async () => {
   const { db, state } = createPauseDatabase();
   const started = await startFoodTrackingPause({

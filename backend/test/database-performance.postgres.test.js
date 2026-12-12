@@ -88,6 +88,14 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     }), 7);
     assert.equal(trend.value.meta.total_points, 1800);
     assert.ok(trend.rows <= 151);
+
+    const { createAndSendScheduledReminders } = require('../src/services/reminderScheduler');
+    await db.user.createMany({ data: Array.from({ length: 100 }, (_, i) => ({
+      email: 'reminder-' + i + '@synthetic.invalid', password_hash: 'synthetic', email_verified_at: at(1),
+      timezone: 'UTC', reminder_log_weight_enabled: true, reminder_log_food_enabled: true,
+      reminder_log_weight_minute: 540, reminder_log_food_minute: 540
+    })) });
+    await measure('100 users before schedule', () => createAndSendScheduledReminders(new Date('2026-06-30T08:30Z')), 1);
   } finally {
     try {
       await disconnect?.();

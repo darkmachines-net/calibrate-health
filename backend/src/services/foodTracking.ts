@@ -482,10 +482,11 @@ export async function materializeActiveFoodTrackingPauses(
       resumed_on: null,
       user: { is: CURRENT_ACCOUNT_ACCESS_WHERE }
     },
-    select: { id: true, user_id: true, materialized_through: true, user: { select: { timezone: true } } }
+    select: { id: true, user_id: true, starts_on: true, materialized_through: true, user: { select: { timezone: true } } }
   });
   for (const pause of pauses) {
-    if (pause.materialized_through >= getSafeUtcTodayDateOnlyInTimeZone(pause.user.timezone, now)) continue;
+    const localDay = getSafeUtcTodayDateOnlyInTimeZone(pause.user.timezone, now);
+    if (localDay <= pause.materialized_through || localDay < pause.starts_on) continue;
     await db.$transaction(async (tx) => {
       await lockCaloriePlanningInputs(tx, pause.user_id);
       const current = await tx.foodTrackingPause.findUnique({ where: { id: pause.id }, include: { user: { select: { timezone: true } } } });
