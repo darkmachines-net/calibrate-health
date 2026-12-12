@@ -1,4 +1,4 @@
-/** @file Guard paired signing, release origins and complete checksum-bound Gradle state, including development modules. */
+/** @file Guard paired signing, release origins and checksum-bound Gradle state against npm and native dependency drift. */
 
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -397,6 +397,22 @@ function writeGradleDependencyStateFixture(root, label) {
     platforms: { [label]: { files: records } }
   };
 }
+
+test('phone Gradle locks resolve the Expo Font publication shipped by the npm lock', () => {
+  const root = new URL('../mobile/gradle/native-release/phone/gradle/', import.meta.url);
+  const { packages } = JSON.parse(fs.readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  const font = packages['mobile/node_modules/expo-font'] ?? packages['node_modules/expo-font'];
+  const coordinate = `host.exp.exponent:expo.modules.font:${font.version}=`;
+  for (const project of ['app', 'expo']) {
+    const lock = fs.readFileSync(new URL(`dependency-locks/${project}.lockfile`, root), 'utf8');
+    const configurations = lock.split(/\r?\n/).find(line => line.startsWith(coordinate))?.slice(coordinate.length).split(',');
+    for (const configuration of ['debugCompileClasspath', 'releaseRuntimeClasspath']) {
+      assert.ok(configurations?.includes(configuration), `Refresh ${project} locks for ${coordinate}${configuration}`);
+    }
+  }
+  const metadata = fs.readFileSync(new URL('verification-metadata.xml', root), 'utf8');
+  assert.ok(metadata.includes(`name="expo.modules.font" version="${font.version}"`));
+});
 
 test('tracked phone and Wear dependency state is complete and hash-reviewed', () => {
   const manifest = JSON.parse(fs.readFileSync(
