@@ -185,7 +185,16 @@ router.get('/recent', async (req, res) => {
             mealPeriod: mealPeriod ?? undefined,
             database: prisma
         });
-        return res.json({ items });
+        const ids = [...new Set(items.flatMap(item => item.my_food_id === null ? [] : [item.my_food_id]))];
+        // Resolve only the ranked links. A partial library page cannot establish deletion.
+        const savedFoods = ids.length ? await prisma.myFood.findMany({
+            where: { user_id: user.id, id: { in: ids } },
+            select: {
+                id: true, type: true, name: true, serving_size_quantity: true, serving_unit_label: true,
+                calories_per_serving: true, is_pinned: true, recipe_total_calories: true, yield_servings: true
+            }
+        }) : [];
+        return res.json({ items, saved_foods: savedFoods });
     } catch (err) {
         const errorType = safeErrorType(err);
         console.error(`Food lookup failed (request_id=${res.locals?.requestId ?? 'unavailable'}, error_type=${errorType}).`);

@@ -1101,6 +1101,7 @@ export type RecentFoodSummary = {
 };
 
 export type RecentFoodsResponse = {
+    saved_foods?: MyFoodSummary[];
     items: RecentFoodSummary[];
 };
 

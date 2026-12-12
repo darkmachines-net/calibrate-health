@@ -582,6 +582,12 @@ test('food route: GET /recent prioritizes foods frequently logged for the select
   const prismaStub = {
     foodLog: {
       findMany: async () => rows
+    },
+    myFood: {
+      findMany: async ({ where }) => {
+        assert.deepEqual(where, { user_id: 7, id: { in: [1, 2] } });
+        return [{ id: 1, name: 'Edited oatmeal' }];
+      }
     }
   };
   const router = loadFoodRouter({
@@ -599,6 +605,7 @@ test('food route: GET /recent prioritizes foods frequently logged for the select
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body.items.map((item) => item.name), ['Oatmeal', 'Smoothie']);
+  assert.deepEqual(res.body.saved_foods, [{ id: 1, name: 'Edited oatmeal' }]);
   assert.equal(res.body.items[0].times_logged, 2);
 });
 

@@ -50,7 +50,7 @@ export type MyFoodsLibraryResponse = {
 
 type MyFoodsLibraryRow = MyFoodsLibraryItem & {
   normalized_name: string;
-  snapshot_max_id: number;
+  snapshot_max_id: number | null;
 };
 
 type MyFoodsLibraryDatabase = {
@@ -204,7 +204,7 @@ export async function listMyFoodsLibrary(
       "recipe_total_calories",
       "yield_servings",
       LOWER("name") AS "normalized_name",
-      MAX("id") OVER () AS "snapshot_max_id"
+      ${query.cursor ? Prisma.sql`NULL` : Prisma.sql`MAX("id") OVER ()`} AS "snapshot_max_id"
     FROM "MyFood"
     WHERE ${Prisma.join(where, ' AND ')}
     ORDER BY "is_pinned" DESC, LOWER("name") ASC, "id" ASC

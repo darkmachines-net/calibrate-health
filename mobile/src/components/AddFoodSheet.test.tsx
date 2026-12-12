@@ -27,7 +27,7 @@ const mockApi = {
     setFoodDayStatus: jest.fn(),
     getRecentFoods: jest.fn(),
     searchFood: jest.fn(),
-    getMyFoods: jest.fn(),
+    getMyFoodsLibrary: jest.fn(),
     createFoodLog: jest.fn()
 };
 
@@ -158,7 +158,7 @@ describe('AddFoodSheet async resource states', () => {
         mockWithOutbox = undefined;
         mockApi.getRecentFoods.mockResolvedValue({ items: [] });
         mockApi.searchFood.mockResolvedValue({ items: [] });
-        mockApi.getMyFoods.mockResolvedValue([]);
+        mockApi.getMyFoodsLibrary.mockResolvedValue({ items: [], next_cursor: null });
         onlineManager.setOnline(false);
     });
 
@@ -399,13 +399,13 @@ describe('AddFoodSheet async resource states', () => {
         expect(screen.getByText('Offline - showing saved information')).toBeTruthy();
         await fireEvent.press(screen.getByLabelText('Choose amount for Overnight oats'));
         expect(screen.getByLabelText('Amount')).toBeTruthy();
-        expect(mockApi.getMyFoods).not.toHaveBeenCalled();
+        expect(mockApi.getMyFoodsLibrary).not.toHaveBeenCalled();
         expect(mockApi.createFoodLog).not.toHaveBeenCalled();
     });
 
     it('offers only Quick and Search while keeping saved recipes discoverable in Search', async () => {
         onlineManager.setOnline(true);
-        mockApi.getMyFoods.mockResolvedValue([{
+        mockApi.getMyFoodsLibrary.mockResolvedValue({ items: [{
             id: 14,
             type: 'RECIPE',
             name: 'Overnight oats',
@@ -415,7 +415,7 @@ describe('AddFoodSheet async resource states', () => {
             calories_per_serving: 320,
             recipe_total_calories: 640,
             yield_servings: 2
-        }]);
+        }], next_cursor: null });
         const screen = await renderSheet();
 
         expect(screen.getByRole('radio', { name: 'Quick' })).toBeTruthy();
@@ -428,7 +428,27 @@ describe('AddFoodSheet async resource states', () => {
         await fireEvent(searchField, 'submitEditing');
 
         expect(await screen.findByText('Overnight oats')).toBeTruthy();
+        expect(mockApi.getMyFoodsLibrary).toHaveBeenCalledWith(expect.objectContaining({ limit: 24, q: 'oats' }));
         expect(screen.getByText('Recipe | 320 kcal per serving')).toBeTruthy();
+    });
+
+    it('appends saved-food search results using the server cursor', async () => {
+        onlineManager.setOnline(true);
+        mockApi.getMyFoodsLibrary.mockImplementation(async ({ q, cursor }) => ({
+            items: q ? [{
+                id: cursor ? 30 : 10, name: cursor ? 'Oats two' : 'Oats one', type: 'FOOD',
+                serving_size_quantity: 1, serving_unit_label: 'cup', calories_per_serving: 100
+            }] : [],
+            next_cursor: q && !cursor ? 'after' : null
+        }));
+        const screen = await renderSheet();
+        const field = screen.getByLabelText('Search foods');
+        await fireEvent.changeText(field, 'oats');
+        await fireEvent(field, 'submitEditing');
+        await fireEvent.press(await screen.findByRole('button', { name: 'More saved foods' }));
+        expect(await screen.findByText('Oats two')).toBeTruthy();
+        expect(screen.getByText('Oats one')).toBeTruthy();
+        expect(mockApi.getMyFoodsLibrary).toHaveBeenCalledWith({ q: 'oats', cursor: 'after', limit: 24 });
     });
 
     it('links to Saved foods from the Add Food sheet', async () => {

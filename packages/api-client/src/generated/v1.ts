@@ -696,6 +696,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/food/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Ranked log snapshots and current owned definitions for their saved-food links. */
+        get: operations["getRecentFoods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my-foods/library": {
         parameters: {
             query?: never;
@@ -4640,6 +4657,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getRecentFoods: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+                meal_period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent suggestions with optional linked definitions for older server compatibility. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            name: string;
+                            calories: number;
+                            my_food_id: number | null;
+                        }[];
+                        saved_foods?: components["schemas"]["MyFoodSummary"][];
+                    };
+                };
             };
         };
     };

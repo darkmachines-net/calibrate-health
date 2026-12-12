@@ -106,6 +106,17 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     assert.equal(latest.rows, 1);
     assert.equal(latest.value[0].date.getTime(), at(1).getTime());
 
+    const foods = require('../src/routes/myFoods').default;
+    await db.myFood.createMany({ data: Array.from({ length: 2000 }, (_, i) => ({
+      user_id: user.id, name: 'Food ' + i, serving_size_quantity: 1,
+      serving_unit_label: 'serving', calories_per_serving: 100, type: 'FOOD'
+    })) });
+    const library = cursor => request(foods, 'get', '/library', { query: { limit: '24', cursor } });
+    const first = await measure('2000 saved foods, first page', () => library(), 1);
+    const second = await measure('saved foods, continuation', () => library(first.value.next_cursor), 1);
+    assert.equal(new Set([...first.value.items, ...second.value.items].map(item => item.id)).size, 48);
+    assert.equal(second.rows, 25);
+
     const { createAndSendScheduledReminders } = require('../src/services/reminderScheduler');
     await db.user.createMany({ data: Array.from({ length: 100 }, (_, i) => ({
       email: 'reminder-' + i + '@synthetic.invalid', password_hash: 'synthetic', email_verified_at: at(1),
