@@ -49,7 +49,7 @@
         },
         {
           "path": "gradle/dependency-locks/expo-log-box.lockfile",
-          "sha256": "6dcf50c882ccc369767822910fd8b22466bda6c6a4b5f35ba65fe3a6fd28bb18"
+          "sha256": "b8a9746c0aabb88304fb1123859402ea890e7d2d12a257760dff54da2e13af91"
         },
         {
           "path": "gradle/dependency-locks/expo-manifests.lockfile",
