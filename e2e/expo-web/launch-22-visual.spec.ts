@@ -1,4 +1,4 @@
-/** @file Browser visual baselines for responsive tracking, onboarding, saved foods, and recoverable data states. */
+/** @file Capture stable loaded, paused, onboarding and recovery states at the reviewed browser viewports. */
 
 import { applyTwoHundredPercentText } from './text-scaling';
 import { existsSync } from 'node:fs';
@@ -443,6 +443,7 @@ test('paused Today is explicit without implying a calorie target on tablet', asy
 
   await expect(page.getByRole('button', { name: 'Resume tracking', exact: true })).toBeVisible();
   await expect(page.getByText('Tracking paused', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Expected to resume /)).toBeVisible();
   await expectViewportScreenshot(page, 'today-paused-dark.png');
 });
 
