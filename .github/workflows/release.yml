@@ -12,6 +12,6 @@ permissions: { contents: read }
 jobs:
   release:
     permissions: { contents: write, deployments: write, packages: write, id-token: write }
-    uses: darkmachines-net/expo-release-template/.github/workflows/release.yml@863743087e3012bbc35ca783b58ccceb63110055
+    uses: darkmachines-net/expo-release-template/.github/workflows/release.yml@f8cb65dc3b6cd7bb1980a16487de88fe641fb329
     with: { profile: '${{ inputs.profile || ''beta'' }}', rebuild: '${{ inputs.rebuild || false }}' }
     secrets: inherit

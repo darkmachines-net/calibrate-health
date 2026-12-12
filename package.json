@@ -118,7 +118,7 @@
     "node": "^22.14.0 || ^24.3.0 || >=26.0.0"
   },
   "devDependencies": {
-    "@darkmachines-net/expo-release": "git+https://github.com/darkmachines-net/expo-release-template.git#863743087e3012bbc35ca783b58ccceb63110055",
+    "@darkmachines-net/expo-release": "git+https://github.com/darkmachines-net/expo-release-template.git#f8cb65dc3b6cd7bb1980a16487de88fe641fb329",
     "@axe-core/playwright": "^4.12.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "^1.61.1",

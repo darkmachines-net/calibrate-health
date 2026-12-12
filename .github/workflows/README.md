@@ -43,8 +43,10 @@ Validate workflow contracts with `node --test scripts/ci-workflow.test.mjs` and
 Merges to protected master run **Release** with the beta profile. The shared toolkit
 prepares compatible Android and iOS development clients and hosted updates on the
 development channel, reusing compatible clients. Test the exact source and links in
-the summary, then approve **Approve tested development candidate for beta**. Only
-after approval does it allocate release versions and deliver the server, Android
+the summary, then approve **Approve tested development candidate for beta**.
+The [shared approval gate](https://github.com/darkmachines-net/expo-release-template/blob/main/src/consumer/README.md#continuous-delivery-to-beta)
+replaces the previous waiting review when the next Dev candidate is ready.
+After approval it allocates release versions and delivers the server, Android
 phone/Wear pair, iOS/TestFlight and beta OTA. Development previews use the existing
 backend; server changes become available after approval.
 
