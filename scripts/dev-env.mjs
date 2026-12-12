@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** @file Host dependency caching, Prisma tasks, and local validation, including the shared PR workflow contract. */
+/** @file Cache the locked host workspace layout and run Prisma tasks and local CI checks. */
 
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -31,7 +31,7 @@ const packages = [
     requiredPaths: [
       "node_modules/expo/package.json",
       "node_modules/@playwright/test/cli.js",
-      "mobile/node_modules/expo-router/package.json",
+      "node_modules/expo-router/package.json",
     ],
   },
   {

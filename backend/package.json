@@ -91,6 +91,9 @@
     "exclude-after-remap": true
   },
   "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
     "body-parser": "2.4.0",
     "deepmerge-ts": "8.0.1",
     "fast-uri": "4.2.3",

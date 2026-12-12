@@ -1,4 +1,4 @@
-/** @file ux matrix: Canonical destinations only; alias redirect behavior remains covered by route-matrix.spec.ts. */
+/** @file Canonical accessibility destinations and overlay actions, including the current goal pace editor. */
 
 import {
   ROUTE_IDS,
@@ -112,7 +112,7 @@ export const UX_ACCESSIBILITY_OVERLAY_CASES: readonly UxAccessibilityOverlayCase
       role: 'button',
       name: /Edit goal|Review calorie plan|Set goal/,
     }],
-    ready: { kind: 'role', role: 'dialog', name: 'Set a new goal', exact: true },
+    ready: { kind: 'role', role: 'dialog', name: 'Edit goal', exact: true },
   },
   {
     id: 'goal-daily-calorie-options',
