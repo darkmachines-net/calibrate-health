@@ -43,7 +43,11 @@ export function saveOfflineWorkspace(server: string, user: UserClientPayload, cl
                     const prior = queries.get(query.queryHash);
                     if (!prior || query.state.dataUpdatedAt >= prior.state.dataUpdatedAt) queries.set(query.queryHash, query);
                 }
-                next.cache.queries = [...queries.values()];
+                // Once a dated replacement exists, retire the old full-history cache on this account only.
+                const dated = [...queries.values()].some(query =>
+                    query.queryKey[0] === 'mobile-metrics' && typeof query.queryKey[1] === 'string');
+                next.cache.queries = [...queries.values()].filter(query =>
+                    !dated || query.queryKey[0] !== 'mobile-metrics' || query.queryKey.length > 1);
             }
         } catch { /* Invalid prior data cannot replace the verified account snapshot. */ }
         await AsyncStorage.setItem(key(server), JSON.stringify(next));
