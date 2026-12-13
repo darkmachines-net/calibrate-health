@@ -1,4 +1,4 @@
-/** @file Compact descriptive progress summary and entry point to tracking windows and weekly reports. */
+/** @file Link the dated Plan Check summary to tracking windows and saved weekly reports. */
 
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -6,9 +6,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import type { PlanCheckResponse } from '@calibrate/api-client';
 import { useAuth } from '../../auth/AuthContext';
-import { calibrationStatusQueryKey } from '../../calibration/queryKeys';
+import { planCheckQueryKey } from '../../progress/queryKeys';
 import { useCurrentLocalDate } from '../../hooks/useCurrentLocalDate';
-import { usePendingCalibrationEvidenceMutation } from '../../offline/usePendingCalibrationEvidenceMutation';
+import { usePendingPlanCheckChanges } from '../../offline/usePendingPlanCheckChanges';
 import { useAppTheme, type AppTheme } from '../../theme';
 import { AppText } from '../AppText';
 import { FixedPageColumn } from '../FixedPage';
@@ -68,10 +68,10 @@ export function PlanCheckSummary({ onPress }: PlanCheckSummaryProps) {
     const { api, user } = useAuth();
     const localDate = useCurrentLocalDate(user?.timezone);
     const statusQuery = useQuery({
-        queryKey: [...calibrationStatusQueryKey, localDate],
+        queryKey: [...planCheckQueryKey, localDate],
         queryFn: () => api.getPlanCheck()
     });
-    const pendingEvidence = usePendingCalibrationEvidenceMutation();
+    const pendingEvidence = usePendingPlanCheckChanges();
     const isOnline = useOnlineStatus();
     return <PlanCheckSummaryView
         onPress={onPress}

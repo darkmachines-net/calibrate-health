@@ -1,4 +1,4 @@
-/** @file Weight Entry Sheet: Focused two-stage weigh-in sheet shared by Today and deep-linked weight routes. */
+/** @file Share weigh-in entry and tracking refreshes between Today and deep-linked weight routes. */
 
 import { findFailedMetric } from '../offline/failedMutationRecovery';
 import { FailedMutationRecovery } from '../offline/FailedChangeRecoveryPanel';
@@ -42,7 +42,7 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { executeOrQueueMutation, OFFLINE_MUTATION_OPERATIONS } from '../offline/operations';
 import { useOfflineOutbox } from '../offline/provider';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { useReducedMotionPreference } from '../hooks/useReducedMotionPreference';
 import { formatDateOnlyForDisplay } from '../utils/dates';
 import { formatWeight, formatWeightUnit } from '../utils/format';
@@ -128,7 +128,7 @@ export const WeightEntrySheet: React.FC<WeightEntrySheetProps> = ({ visible, dat
             queryClient.invalidateQueries({ queryKey: ['mobile-goal'] }),
             queryClient.invalidateQueries({ queryKey: goalStatusQueryKey }),
             queryClient.invalidateQueries({ queryKey: ['mobile-in-app-notifications'] }),
-            queryClient.invalidateQueries({ queryKey: calibrationStatusQueryKey })
+            queryClient.invalidateQueries({ queryKey: planCheckQueryKey })
         ]);
     }, [queryClient]);
 

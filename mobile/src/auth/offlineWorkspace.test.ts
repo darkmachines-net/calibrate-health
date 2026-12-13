@@ -1,21 +1,24 @@
-/** @file Regression coverage for offline Workspace: restores allowlisted tracking data across restart without persisting credentials or other-account state. */
+/** @file Check offline tracking cache compatibility and isolation across accounts, origins and sign-outs. */
 
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => 'unused') }));
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient } from '@tanstack/react-query';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { clearOfflineWorkspace, hydrateVerifiedOfflineWorkspace, restoreOfflineWorkspace, saveOfflineWorkspace } from './offlineWorkspace';
 const USER = { id: 7, email: 'synthetic@example.test' } as never;
 beforeEach(async () => { await AsyncStorage.clear(); });
 it('restores allowlisted tracking data across restart without persisting credentials or other-account state', async () => {
     const before = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
     before.setQueryData(['mobile-food', '2026-10-05'], [{ id: 1, name: 'Synthetic meal' }]);
+    before.setQueryData(['mobile-calibration-status', '2026-10-05'], { trackingDays: 14 });
     before.setQueryData(['session-secret'], 'must-not-persist');
     await saveOfflineWorkspace('https://one.test', USER, before);
     const after = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
     expect(await restoreOfflineWorkspace('https://two.test', after)).toBeNull();
     expect(await restoreOfflineWorkspace('https://one.test', after)).toEqual(USER);
     expect(after.getQueryData(['mobile-food', '2026-10-05'])).toEqual([{ id: 1, name: 'Synthetic meal' }]);
+    expect(after.getQueryData([...planCheckQueryKey, '2026-10-05'])).toEqual({ trackingDays: 14 });
     expect(after.getQueryData(['session-secret'])).toBeUndefined();
 });
 it('orders logout after queued snapshots so a delayed write cannot revive identity', async () => {

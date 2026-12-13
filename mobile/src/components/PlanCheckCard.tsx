@@ -1,4 +1,4 @@
-/** @file Descriptive 7/14/28-day tracking summaries and saved Sunday reports; no target decisions or mutations. */
+/** @file Load dated Plan Check summaries and saved reports while hiding results during offline sync. */
 
 import type { ViewProps } from 'react-native';
 import { PlanCheckCardView } from './PlanCheckCardView';
@@ -9,9 +9,9 @@ import { AppSection } from './AppSection';
 import { AppText } from './AppText';
 import { AsyncStateBoundary, useAsyncResourceState, useOnlineStatus } from './AsyncStateBoundary';
 import { CardHeader } from './CardHeader';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { useAuth } from '../auth/AuthContext';
-import { usePendingCalibrationEvidenceMutation } from '../offline/usePendingCalibrationEvidenceMutation';
+import { usePendingPlanCheckChanges } from '../offline/usePendingPlanCheckChanges';
 import { useCurrentLocalDate } from '../hooks/useCurrentLocalDate';
 
 type PlanCheckCardProps = ViewProps & { suppressStaleNotice?: boolean; hideTitle?: boolean };
@@ -20,9 +20,9 @@ export function PlanCheckCard({ suppressStaleNotice, hideTitle, ...props }: Plan
     const { api, user } = useAuth();
     const router = useRouter();
     const localDate = useCurrentLocalDate(user?.timezone);
-    const query = useQuery({ queryKey: [...calibrationStatusQueryKey, localDate], queryFn: () => api.getPlanCheck() });
+    const query = useQuery({ queryKey: [...planCheckQueryKey, localDate], queryFn: () => api.getPlanCheck() });
     const isOnline = useOnlineStatus();
-    const pending = usePendingCalibrationEvidenceMutation();
+    const pending = usePendingPlanCheckChanges();
     // Keep a failed refresh visible while automatic reconnect retries continue using saved data.
     const state = useAsyncResourceState({ ...query, error: query.error ?? query.failureReason }, () => false);
     if (pending) return <AppSection {...props} density="compact">

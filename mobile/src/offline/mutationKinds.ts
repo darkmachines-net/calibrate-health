@@ -1,4 +1,4 @@
-/** @file Allowlisted offline mutation operations used by queue persistence and replay dispatch. */
+/** @file Share tracking operation names across queue persistence, replay and Plan Check refreshes. */
 
 export const OFFLINE_MUTATION_OPERATIONS = {
     CREATE_FOOD_LOG: 'food.create',
@@ -15,3 +15,11 @@ export const OFFLINE_MUTATION_OPERATIONS = {
 
 export type OfflineMutationOperation =
     typeof OFFLINE_MUTATION_OPERATIONS[keyof typeof OFFLINE_MUTATION_OPERATIONS];
+
+// The outbox currently supports only food, tracking-day and weight changes.
+const trackingOperations = new Set<string>(Object.values(OFFLINE_MUTATION_OPERATIONS));
+
+/** Ignore unrecognized persisted operations when deciding whether to hide or refresh Plan Check. */
+export function affectsPlanCheck(operation: string): boolean {
+    return trackingOperations.has(operation);
+}

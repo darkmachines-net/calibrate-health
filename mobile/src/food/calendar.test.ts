@@ -1,4 +1,4 @@
-/** @file Regression coverage for calendar: food-day calendar. */
+/** @file Cover food-day calendar states and historical comparisons against saved calorie targets. */
 
 import type { FoodLogDay, FoodLogDaySource, FoodLogDayStatus } from '@calibrate/api-client';
 import {
@@ -64,7 +64,7 @@ function completed(consumed: number, target = 2000, maintenance = 2500): FoodLog
 }
 
 describe('completed calorie comparisons', () => {
-    it('follows saved adjusted target ordering even when calibration crosses maintenance', () => {
+    it('uses the saved target even when a correction moves it across maintenance', () => {
         // A +250 deficit with +300 accepted correction yields target 2550 at maintenance 2500.
         const capturedDay = completed(2499, 2550, 2500);
         expect(getFoodDayCalendarMarker(capturedDay, '2026-07-18')).toBe('complete-beyond');

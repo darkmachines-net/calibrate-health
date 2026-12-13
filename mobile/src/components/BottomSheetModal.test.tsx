@@ -1,4 +1,4 @@
-/** @file Covers intrinsic sheet sizing, modal focus, and backdrop accessibility. */
+/** @file Check sheet sizing, focus, backdrop accessibility and labeled close actions. */
 
 import { StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
@@ -80,7 +80,7 @@ describe('BottomSheetModal', () => {
     it('anchors the web viewport root while the underlying page is scrolled', async () => {
         const screen = await render(
             <BottomSheetModal visible onRequestClose={jest.fn()}>
-                <Text>Review calorie target</Text>
+                <Text>Weekly report</Text>
             </BottomSheetModal>
         );
 
@@ -98,12 +98,12 @@ describe('BottomSheetModal', () => {
         const screen = await render(
             <BottomSheetModal
                 visible
-                accessibilityLabel="Calibration details"
+                accessibilityLabel="Plan check details"
                 showCloseButton
                 showHandle={false}
                 onRequestClose={onRequestClose}
             >
-                <Text>Review calorie target</Text>
+                <Text>Weekly report</Text>
             </BottomSheetModal>
         );
 
@@ -114,7 +114,7 @@ describe('BottomSheetModal', () => {
         });
         expect(screen.getByTestId('bottom-sheet-fixed-controls')).toBeTruthy();
         expect(screen.getByTestId('bottom-sheet-scroll')).toBeTruthy();
-        await fireEvent.press(screen.getByLabelText('Close calibration details'));
+        await fireEvent.press(screen.getByLabelText('Close plan check details'));
         expect(onRequestClose).toHaveBeenCalledTimes(1);
     });
 

@@ -1,4 +1,4 @@
-/** @file Legacy calibration compatibility: read accepted revisions and undo future changes; new recommendations are retired. */
+/** @file Serve the legacy status response and undo approved changes only before their effective local date. */
 
 import { Prisma } from '@prisma/client';
 import { CALIBRATION_ASSESSMENT_VERSION, CALIBRATION_MIN_TARGET_KCAL, CALIBRATION_MODEL_VERSION, type CalibrationResult } from '../../../shared/calibration';
@@ -10,13 +10,6 @@ import { observeCurrentCaloriePlan } from './dailyCaloriePlans';
 import { addUtcDays, getSafeUtcTodayDateOnlyInTimeZone } from '../utils/date';
 import { executeIdempotentMutation, recordSyncChange } from './clientOperations';
 
-type MaterializedRecommendation = {
-    id: number;
-    status: 'pending';
-    inputFingerprint: string;
-    effectiveLocalDate: string;
-};
-
 export type ScheduledCalibrationChange = {
     recommendationId: number | null;
     targetAdjustmentKcal: number;
@@ -26,16 +19,16 @@ export type ScheduledCalibrationChange = {
 
 export type CalibrationStatus = {
     generatedAt: string;
-    inputFingerprint: string | null;
+    inputFingerprint: null;
     evaluation: CalibrationResult;
-    recommendation: MaterializedRecommendation | null;
+    recommendation: null;
     scheduledChange: ScheduledCalibrationChange | null;
     planStatus: CaloriePlanStatus;
     planReasonCode: CaloriePlanReasonCode | null;
 };
 
 export class CalibrationConflictError extends Error {
-    /** Identify a stale calibration decision that callers must refresh before another apply or undo attempt. */
+    /** Signal a missing account or a scheduled change that can no longer be canceled. */
     constructor(message: string) {
         super(message);
         this.name = 'CalibrationConflictError';
@@ -44,22 +37,16 @@ export class CalibrationConflictError extends Error {
 
 function toDateKey(date: Date): string { return date.toISOString().slice(0, 10); }
 
-function buildUnavailableEvaluation(options: {
-    asOfDate: string;
-    headline: string;
-    summary: string;
-    missingCriteria: string[];
-    weightUnit: 'KG' | 'LB';
-    configuredDailyDeficitKcal?: number;
-    blocker?: 'plan_unavailable' | 'trend_unavailable';
-}): CalibrationResult {
+/** Older clients expect the configured pace in both sections, even when no recommendation is available. */
+function buildLegacyEvaluation(asOfDate: string, weightUnit: CalibrationResult['weightUnit'], dailyDeficit = 0): CalibrationResult {
+    const goalRateKgPerWeek = -(dailyDeficit * 7) / 7_700;
     return {
         modelVersion: CALIBRATION_MODEL_VERSION,
-        asOfDate: options.asOfDate,
-        weightUnit: options.weightUnit,
+        asOfDate,
+        weightUnit,
         status: 'not_ready',
-        headline: options.headline,
-        summary: options.summary,
+        headline: 'Plan check has changed',
+        summary: 'Update the app to view descriptive tracking summaries and weekly reports.',
         nextStep: null,
         historyProgress: null,
         selectedWindowDays: null,
@@ -73,13 +60,13 @@ function buildUnavailableEvaluation(options: {
             weightPoints: 0,
             weightSpanDays: 0
         },
-        missingCriteria: options.missingCriteria,
+        missingCriteria: [],
         assumptions: [],
         estimates: {
             averageIntakeKcal: null,
             observedWeeklyWeightChangeKg: null,
             targetAdjustmentKcal: null,
-            configuredWeeklyWeightChangeKg: -((options.configuredDailyDeficitKcal ?? 0) * 7) / 7700
+            configuredWeeklyWeightChangeKg: goalRateKgPerWeek
         },
         recommendation: null,
         activityContext: null,
@@ -89,8 +76,8 @@ function buildUnavailableEvaluation(options: {
             paceStatus: null,
             window: null,
             recentWeightTrendKgPerWeek: null,
-            goalRateKgPerWeek: -((options.configuredDailyDeficitKcal ?? 0) * 7) / 7700,
-            blocker: options.blocker ?? 'plan_unavailable',
+            goalRateKgPerWeek,
+            blocker: 'plan_unavailable',
             targetDecision: 'waiting',
             targetDecisionBlocker: null,
             minimumDailyCalorieTargetKcal: CALIBRATION_MIN_TARGET_KCAL
@@ -98,7 +85,7 @@ function buildUnavailableEvaluation(options: {
     };
 }
 
-/** Return a non-actionable compatibility response and any previously approved future revision, without evaluating tracking. */
+/** Read an account's plan and next approved revision in one snapshot. A missing account raises a conflict. */
 export function buildCalibrationStatus(userId: number, now = new Date()): Promise<CalibrationStatus> {
     return prisma.$transaction(async tx => {
         const planning = await buildStoredCaloriePlanningSnapshot(tx, userId, now);
@@ -109,11 +96,7 @@ export function buildCalibrationStatus(userId: number, now = new Date()): Promis
             ? Math.round(planning.evaluation.tdee - planning.goal.daily_deficit + revision.target_adjustment_kcal) : null;
         return {
             generatedAt: now.toISOString(), inputFingerprint: null,
-            evaluation: buildUnavailableEvaluation({
-                asOfDate: toDateKey(addUtcDays(today, -1)), weightUnit: planning.user.weight_unit,
-                headline: 'Plan check has changed', summary: 'Update the app to view descriptive tracking summaries and weekly reports.',
-                missingCriteria: [], configuredDailyDeficitKcal: planning.goal?.daily_deficit
-            }),
+            evaluation: buildLegacyEvaluation(toDateKey(addUtcDays(today, -1)), planning.user.weight_unit, planning.goal?.daily_deficit),
             recommendation: null,
             scheduledChange: revision ? {
                 recommendationId: revision.recommendation_id, targetAdjustmentKcal: revision.target_adjustment_kcal,
@@ -123,13 +106,6 @@ export function buildCalibrationStatus(userId: number, now = new Date()): Promis
             planStatus: planning.evaluation.status, planReasonCode: planning.evaluation.reasonCode
         };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-}
-
-/** Reject all new calibration applications, including stale recommendations retained by older clients. */
-export async function applyCalibrationRecommendation(_options: {
-    userId: number; recommendationId: number; operationId?: string; now?: Date;
-}): Promise<ScheduledCalibrationChange> {
-    throw new CalibrationConflictError('Calorie-target recommendations have been retired. Update the app to view your progress summary.');
 }
 
 /** Undo a not-yet-effective calibration revision without reactivating retired recommendations. */

@@ -1,4 +1,4 @@
-/** @file Barcode Screen: Coordinates camera permission, deduplicated barcode lookup, food selection, and offline-aware logging. */
+/** @file Coordinate camera permission, barcode lookup and offline-aware food logging with tracking refresh. */
 
 import { queuedFoodDayStatus } from '../offline/foodDayIntent';
 import type { QueuedMutation } from '../offline/queuedMutation';
@@ -12,7 +12,7 @@ import type { FoodSearchResponse } from '@calibrate/api-client';
 import { ASYNC_RESOURCE_STATES, isNeverEmpty } from '../asyncState/resolveAsyncState';
 import { useAuth } from '../auth/AuthContext';
 import { useServerSettings } from '../serverSettings/useServerSettings';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { AppButton } from '../components/AppButton';
 import { AppSection } from '../components/AppSection';
 import { AppText } from '../components/AppText';
@@ -212,7 +212,7 @@ export default function BarcodeScreen() {
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['mobile-food', selectedDate] }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-food-day', selectedDate] }),
-                queryClient.invalidateQueries({ queryKey: calibrationStatusQueryKey }),
+                queryClient.invalidateQueries({ queryKey: planCheckQueryKey }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-profile'] }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-recent-foods'] }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-in-app-notifications'] })

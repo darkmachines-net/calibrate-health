@@ -1,4 +1,4 @@
-/** @file Search, portion selection and queued or direct food logging with shared query refresh. */
+/** @file Handle search, portions and queued or direct food logging with food and Plan Check refreshes. */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Linking, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -18,7 +18,7 @@ import { OverlaySelect } from './OverlaySelect';
 import { SegmentedControl } from './SegmentedControl';
 import { TextField } from './TextField';
 import { useAuth } from '../auth/AuthContext';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { getProviderAttribution, type ProviderAttribution } from '../barcode/workflow';
 import { executeOrQueueMutation, OFFLINE_MUTATION_OPERATIONS } from '../offline/operations';
 import { queuedFoodDayStatus } from '../offline/foodDayIntent';
@@ -277,7 +277,7 @@ export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
             queryClient.invalidateQueries({ queryKey: ['mobile-food', date] }),
             queryClient.invalidateQueries({ queryKey: ['mobile-food-day', date] }),
             queryClient.invalidateQueries({ queryKey: foodDayRangeQueryRoot }),
-            queryClient.invalidateQueries({ queryKey: calibrationStatusQueryKey }),
+            queryClient.invalidateQueries({ queryKey: planCheckQueryKey }),
             queryClient.invalidateQueries({ queryKey: ['mobile-profile'] }),
             queryClient.invalidateQueries({ queryKey: ['mobile-recent-foods'] }),
             queryClient.invalidateQueries({ queryKey: ['mobile-in-app-notifications'] })

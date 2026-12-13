@@ -1,10 +1,9 @@
-/** @file Authenticated legacy status and cancellation routes. New applications are rejected without changing the plan. */
+/** @file Authenticate legacy calibration requests and reject new applications after validating their identifiers. */
 
 import express from 'express';
 import { parsePositiveInteger } from '../utils/requestParsing';
 import { ClientOperationConflictError, parseClientOperationId } from '../services/clientOperations';
 import {
-    applyCalibrationRecommendation,
     buildCalibrationStatus,
     cancelScheduledCalibrationChange,
     CalibrationConflictError
@@ -29,8 +28,7 @@ router.get('/status', async (req, res) => {
     }
 });
 
-router.post('/recommendations/:id/apply', async (req, res) => {
-    const user = req.user as { id: number };
+router.post('/recommendations/:id/apply', (req, res) => {
     const recommendationId = parsePositiveInteger(req.params.id);
     if (recommendationId === null) {
         return res.status(400).json({ message: 'Invalid recommendation id' });
@@ -42,21 +40,9 @@ router.post('/recommendations/:id/apply', async (req, res) => {
         return res.status(400).json({ message: 'Invalid x-client-operation-id' });
     }
 
-    try {
-        return res.json(await applyCalibrationRecommendation({ userId: user.id, recommendationId, operationId }));
-    } catch (error) {
-        if (error instanceof CalibrationConflictError) {
-            return res.status(409).json({ message: error.message });
-        }
-        if (error instanceof ClientOperationConflictError) {
-            return res.status(409).json({
-                message: error.message,
-                code: error.code,
-                retryable: error.code === 'OPERATION_IN_PROGRESS'
-            });
-        }
-        return res.status(500).json({ message: 'Server error' });
-    }
+    return res.status(409).json({
+        message: 'Calorie-target recommendations have been retired. Update the app to view your progress summary.'
+    });
 });
 
 router.post('/recommendations/:id/cancel', async (req, res) => {

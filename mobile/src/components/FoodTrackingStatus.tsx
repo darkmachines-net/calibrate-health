@@ -1,4 +1,4 @@
-/** @file Food-day status queries and pause/completion presentation shared across tracking surfaces. */
+/** @file Share food-day status, pause controls and tracking refreshes across food logging surfaces. */
 
 import { useFoodTrackingPause } from '../food/useFoodTrackingPause';
 import { foodTrackingPauseQueryKey } from '../food/queryKeys';
@@ -16,7 +16,7 @@ import { foodDayRangeQueryRoot } from '../food/calendar';
 import { useGoalStatus } from '../progress/useGoalStatus';
 import { FoodLogDockActions } from '../food/FoodLogDockActions';
 import { getFoodDayStatusLabel } from '../food/dayPresentation';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { addDaysToDateOnly } from '../utils/dates';
 import { useCurrentLocalDate } from '../hooks/useCurrentLocalDate';
 import { type AppTheme, useAppTheme } from '../theme';
@@ -73,7 +73,7 @@ function useRefreshTrackingState(date?: string) {
             queryClient.invalidateQueries({ queryKey: foodDayRangeQueryRoot }),
             queryClient.invalidateQueries({ queryKey: foodTrackingPauseQueryKey }),
             queryClient.invalidateQueries({ queryKey: ['mobile-goal-status'] }),
-            queryClient.invalidateQueries({ queryKey: calibrationStatusQueryKey }),
+            queryClient.invalidateQueries({ queryKey: planCheckQueryKey }),
             queryClient.invalidateQueries({ queryKey: ['mobile-in-app-notifications'] })
         ]);
     };

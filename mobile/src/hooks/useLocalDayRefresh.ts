@@ -1,8 +1,8 @@
-/** @file Refreshes day-sensitive server queries at the tab shell while preserving local editing state. */
+/** @file Refresh day-sensitive tracking and Plan Check queries at local midnight without discarding drafts. */
 
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { foodDayRangeQueryRoot } from '../food/calendar';
 import { foodTrackingPauseQueryKey } from '../food/queryKeys';
 
@@ -17,7 +17,7 @@ export function useLocalDayRefresh(today: string) {
             ['mobile-food-day'],
             foodDayRangeQueryRoot,
             foodTrackingPauseQueryKey,
-            calibrationStatusQueryKey,
+            planCheckQueryKey,
             ['mobile-profile'],
             ['mobile-metrics-trend'],
             ['mobile-in-app-notifications']
