@@ -268,7 +268,7 @@ const bootstrap = async (): Promise<void> => {
         const user = await prisma.user.findFirst({
           where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
           orderBy: { id: 'asc' },
-          select: { ...USER_CLIENT_SELECT, password_hash: true, credential_security_version: true },
+          select: { id: true, password_hash: true, credential_security_version: true },
         });
         const verifiedVersion = await verifyAccountPassword(password, user);
         if (!user || verifiedVersion === null) {

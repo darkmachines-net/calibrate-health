@@ -18,7 +18,7 @@ export type AccountAccess = {
   legal_current: boolean;
 };
 
-export const ACCOUNT_ACCESS_SELECT = {
+export const LEGAL_HISTORY_SELECT = {
   email_verified_at: true,
   legal_acceptances: {
     orderBy: [{ accepted_at: 'desc' as const }, { id: 'desc' as const }],
@@ -27,6 +27,15 @@ export const ACCOUNT_ACCESS_SELECT = {
       privacy_version: true,
       accepted_at: true
     }
+  }
+} satisfies Prisma.UserSelect;
+
+/** The account/version tuple is unique. Routine authorization only needs this tuple. */
+export const ACCOUNT_ACCESS_SELECT = {
+  ...LEGAL_HISTORY_SELECT,
+  legal_acceptances: {
+    where: { terms_version: CURRENT_TERMS_VERSION, privacy_version: CURRENT_PRIVACY_VERSION },
+    select: LEGAL_HISTORY_SELECT.legal_acceptances.select
   }
 } satisfies Prisma.UserSelect;
 
