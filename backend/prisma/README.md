@@ -27,6 +27,10 @@ key and expiring worker lease support retry-safe generation; account deletion ca
 to report content and aggregate evidence. Credentials remain environment-only. The
 [report service](../src/services/weeklyReports/README.md) owns generation and export rules.
 
+Migration 0050 marks outstanding calibration recommendations stale. It preserves
+applied recommendations and all calorie plan revisions, including future corrections.
+Goal and profile changes no longer need to invalidate recommendations.
+
 ## Disposable validation
 
 `npm run test:db:upgrade` migrates a random isolated schema, seeds representative

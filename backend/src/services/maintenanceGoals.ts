@@ -1,4 +1,4 @@
-/** @file Reviews and commits goal transitions and maintenance settings, including the estimated maintenance budget. */
+/** @file Review and commit goal transitions, maintenance ranges and tracking state while retaining prior goal history. */
 import { createHash } from 'node:crypto';
 import type { Goal } from '@prisma/client';
 import { evaluateCaloriePlan, isPolicyDailyDeficit, isPolicyWeight } from '../../../shared/caloriePolicy';
@@ -83,7 +83,7 @@ function evaluateBudget(planning: StoredCaloriePlanningSnapshot, start: number, 
 const invalid = (message: string) => ({ status: 400, body: { code: 'INVALID_GOAL_CHANGE', message } });
 const changed = () => ({ status: 409, body: { code: 'GOAL_PLAN_CHANGED', message: 'Your goal or weight trend changed. Review the current settings and try again.' } });
 
-/** Validate a reviewed change and commit its goal and tracking state as one operation. */
+/** Reject stale or invalid changes, otherwise save the goal, tracking state and daily plan in the caller's transaction. */
 export async function commitGoalChange(tx: MutationDatabase, userId: number, change: GoalChange, editId: number | null, now: Date, operationId?: string) {
     const snapshot = await getGoalStatusSnapshot(tx, userId, now);
     if (!snapshot || change.expected_version !== snapshot.wire.expected_version) return changed();
@@ -148,11 +148,6 @@ export async function commitGoalChange(tx: MutationDatabase, userId: number, cha
             predecessor_goal_id: goal?.id, recovery_maintenance_goal_id: recovery ? goal?.id : null,
             start_from_trend: wire.evidence === 'current'
         } });
-        if (goal) {
-            await tx.calibrationRecommendation.updateMany({
-                where: { user_id: userId, source_goal_id: goal.id, status: 'PENDING' }, data: { status: 'STALE' }
-            });
-        }
     }
     // Use the same pause records as Today and Wear.
     if (typeof change.tracking === 'boolean' && (editId === null || tracking !== wire.tracking)) {

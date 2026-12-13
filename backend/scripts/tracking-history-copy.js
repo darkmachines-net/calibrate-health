@@ -1,4 +1,4 @@
-/** @file Restore an active-source tracking snapshot into previously copied accounts without replacing identity, consent or live credentials. */
+/** @file Restore tracking snapshots into existing accounts while protecting identity, consent and approved corrections. */
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 
@@ -36,8 +36,20 @@ async function canonicalRows(client, table) {
   return (await client.query(`SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY ${quote(key)}), '[]'::jsonb)::text AS rows FROM public.${quote(table)} t`)).rows[0].rows;
 }
 
+/** Snapshots can predate 0050. Change only top-level pending statuses in Postgres to keep nested JSON numbers exact. */
+async function retiredRecommendations(client, rows) {
+  const result = await client.query(`
+    SELECT COALESCE(jsonb_agg(
+      CASE WHEN item->>'status' = 'PENDING' THEN item || '{"status":"STALE"}'::jsonb ELSE item END
+      ORDER BY position
+    ), '[]'::jsonb)::text AS rows
+    FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS items(item, position)`, [rows]);
+  return result.rows[0].rows;
+}
+
 /**
  * Copy history only into empty tracking tables for the exact original Firebase mappings.
+ * Retire pending recommendations before comparing or inserting rows. The digest covers the original snapshot.
  * A short target transaction excludes concurrent writes; the source remains writable.
  * Changed profiles or existing tracking data stop the operation. Only unconsumed,
  * unavailable daily-plan placeholders may be replaced. Dry runs roll back completely;
@@ -80,15 +92,18 @@ async function copyTrackingSnapshot(client, snapshot, options) {
       'Original immutable identity mapping differs');
     }
     const counts = {};
+    const rowsByTable = {};
     let identical = true;
     for (const table of TABLES) {
       const source = snapshot.tables[table];
       const columns = (await client.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position", [table])).rows.map(row => row.column_name);
       assert.deepEqual(source.columns, columns, `Schema differs: ${table}`);
       assert.equal(typeof source.rows, 'string', 'Rows must retain SQL JSON precision');
+      rowsByTable[table] = table === 'CalibrationRecommendation'
+        ? await retiredRecommendations(client, source.rows) : source.rows;
       counts[table] = (await client.query('SELECT jsonb_array_length($1::jsonb) AS count', [source.rows])).rows[0].count;
       const current = await canonicalRows(client, table);
-      if (current !== source.rows) identical = false;
+      if (current !== rowsByTable[table]) identical = false;
     }
     const onboardingMatches = profiles.every(row => currentProfiles.find(target => target.id === row.id).onboarding_completed_at === row.onboarding_completed_at);
     if (identical && onboardingMatches) {
@@ -102,10 +117,10 @@ async function copyTrackingSnapshot(client, snapshot, options) {
     assert.ok(currentProfiles.every(row => row.onboarding_completed_at === null), 'Production onboarding already completed');
     await client.query('DELETE FROM public."DailyCaloriePlan" WHERE consumed_at IS NULL AND target_kcal IS NULL AND maintenance_kcal IS NULL');
     for (const table of TABLES) {
-      const source = snapshot.tables[table];
-      const columns = source.columns.map(quote).join(', ');
-      await client.query(`INSERT INTO public.${quote(table)} (${columns}) SELECT ${columns} FROM jsonb_populate_recordset(NULL::public.${quote(table)}, $1::jsonb)`, [source.rows]);
-      assert.equal(await canonicalRows(client, table), source.rows, `Round-trip data differs: ${table}`);
+      const columns = snapshot.tables[table].columns.map(quote).join(', ');
+      const rows = rowsByTable[table];
+      await client.query(`INSERT INTO public.${quote(table)} (${columns}) SELECT ${columns} FROM jsonb_populate_recordset(NULL::public.${quote(table)}, $1::jsonb)`, [rows]);
+      assert.equal(await canonicalRows(client, table), rows, `Round-trip data differs: ${table}`);
     }
     await client.query(`UPDATE public."User" u SET onboarding_completed_at=s.onboarding_completed_at FROM jsonb_populate_recordset(NULL::public."User", $1::jsonb) s WHERE u.id=s.id`, [snapshot.profiles]);
     assert.deepEqual((await client.query('SELECT to_jsonb(f)::text AS value FROM public."FirebaseIdentity" f ORDER BY user_id')).rows, identitiesBefore, 'Identity changed during history copy');

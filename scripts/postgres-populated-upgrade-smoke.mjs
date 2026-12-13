@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** @file Populated PostgreSQL migration upgrade rehearsal with data integrity and schema validation. */
+/** @file Rehearse populated PostgreSQL upgrades and provide isolated migration trees for regression tests. */
 
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -47,13 +47,14 @@ export function discoverMigrationNames(directory = migrationsDirectory) {
     .sort((left, right) => left.localeCompare(right));
 }
 
-/** Copy the schema and only the legacy migration prefix into a disposable Prisma tree. */
-export function createLegacyMigrationTree(migrationNames) {
+/** Copy the schema and migrations through the requested ordinal into a temporary tree owned by the caller. */
+export function createLegacyMigrationTree(migrationNames, throughOrdinal = PRE_NATIVE_MIGRATION_ORDINAL) {
   const legacyNames = migrationNames.filter(
-    (migrationName) => migrationOrdinal(migrationName) <= PRE_NATIVE_MIGRATION_ORDINAL
+    (migrationName) => migrationOrdinal(migrationName) <= throughOrdinal
   );
-  assert(legacyNames.some((name) => name === '0020_goal_active_lookup_index'));
-  assert(migrationNames.some((name) => migrationOrdinal(name) > PRE_NATIVE_MIGRATION_ORDINAL));
+  assert(legacyNames.includes('0020_goal_active_lookup_index'));
+  assert.equal(migrationOrdinal(legacyNames.at(-1)), throughOrdinal);
+  assert(migrationNames.some((name) => migrationOrdinal(name) > throughOrdinal));
 
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'calibrate-upgrade-'));
   const temporaryPrismaDirectory = path.join(temporaryRoot, 'prisma');
