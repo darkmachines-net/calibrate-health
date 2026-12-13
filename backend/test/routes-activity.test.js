@@ -26,6 +26,7 @@ function loadActivityRouter(prismaStub) {
   delete require.cache[clientOperationsPath];
 
   const normalized = {
+    $queryRaw: async () => [{ id: 7 }],
     activityRecord: {
       findMany: async () => [],
       findUnique: async () => null,
@@ -52,7 +53,7 @@ function loadActivityRouter(prismaStub) {
       ...(prismaStub.healthConnectTombstone ?? {})
     },
     syncChange: {
-      create: async () => ({ id: 1n }),
+      createMany: async ({ data }) => ({ count: data.length }),
       ...(prismaStub.syncChange ?? {})
     },
     ...prismaStub
@@ -77,18 +78,6 @@ function loadActivityRouter(prismaStub) {
       if (options.operationId) operationReceipts.set(options.operationId, result);
       return result;
     },
-    recordSyncChange: async (options) => {
-      await options.tx.syncChange.create({
-        data: {
-          user_id: options.userId,
-          entity_type: options.entityType,
-          entity_id: String(options.entityId),
-          action: options.action,
-          operation_id: options.operationId,
-          payload: options.payload
-        }
-      });
-    }
   });
   const loaded = require('../src/routes/activity');
 
@@ -174,42 +163,31 @@ test('activity route advances the token with source writes in one transaction', 
   let stateUpsert;
   let recordCreate;
   const capturedRouter = loadActivityRouter({
-    activityRecord: {
-      findUnique: async () => null,
-      create: async ({ data }) => {
-        recordCreate = data;
-        return storedRecord(data);
-      }
-    },
-    healthConnectSyncState: {
-      findUnique: async () => null,
-      upsert: async (input) => {
-        stateUpsert = input;
-        return input.create;
-      }
-    },
     $transaction: async (callback) => {
       transactions += 1;
       return callback(transactionStub);
     }
   });
 
-  // Reuse the delegates installed by loadActivityRouter through a minimal transaction object.
   const transactionStub = {
+    $queryRaw: async () => [{ id: 7 }],
     activityRecord: {
-      findUnique: async () => null,
-      create: async ({ data }) => { recordCreate = data; return storedRecord(data); }
+      findMany: async () => [],
+      createManyAndReturn: async ({ data }) => { recordCreate = data[0]; return data.map(storedRecord); }
     },
     activityDaySummary: {
-      findUnique: async () => null,
-      create: async ({ data }) => storedSummary(data)
+      findMany: async () => [],
+      createManyAndReturn: async ({ data }) => data.map(storedSummary)
     },
     healthConnectSyncState: {
       findUnique: async () => null,
       upsert: async (input) => { stateUpsert = input; return input.create; }
     },
-    healthConnectTombstone: { findUnique: async () => null },
-    syncChange: { create: async () => ({ id: 1n }) }
+    healthConnectTombstone: { findMany: async () => [] },
+    syncChange: { createMany: async ({ data }) => {
+      assert.deepEqual(data.map(change => change.entity_type), ['activity_record', 'activity_day']);
+      return { count: data.length };
+    } }
   };
   const res = createRes({ mobileDeviceId: 'phone-1' });
   await getRouteHandler(capturedRouter, 'post', '/health-connect/sync')(syncRequest(), res);
@@ -228,6 +206,7 @@ test('activity route rejects out-of-order token pages before domain writes', asy
   const conflictsBefore = operationCount('health_connect_ingestion', 'conflicts');
   let creates = 0;
   const tx = {
+    $queryRaw: async () => [{ id: 7 }],
     activityRecord: {
       create: async () => { creates += 1; }
     },
@@ -331,7 +310,7 @@ test('activity route authoritatively replaces a reset window and replays without
   let replacementDeletes = 0;
   let tombstonesCleared = 0;
   const activityRecord = {
-    findMany: async ({ where }) => records
+    findMany: async ({ where }) => where.external_id ? [] : records
       .filter((record) => record.user_id === where.user_id
         && record.source_device_id === where.source_device_id
         && record.record_type === where.record_type
@@ -359,15 +338,16 @@ test('activity route authoritatively replaces a reset window and replays without
         && record.record_type === key.record_type
         && record.external_id === key.external_id) ?? null;
     },
-    create: async ({ data }) => {
-      const saved = storedRecord({ ...data, id: records.length + 10 });
-      records.push(saved);
+    createManyAndReturn: async ({ data }) => {
+      const saved = data.map(storedRecord);
+      records.push(...saved);
       return saved;
     }
   };
   const router = loadActivityRouter({
     activityRecord,
     healthConnectTombstone: {
+      findMany: async () => [],
       deleteMany: async () => { tombstonesCleared += 1; return { count: 1 }; },
       findUnique: async () => null,
       upsert: async ({ create }) => create
@@ -394,4 +374,36 @@ test('activity route authoritatively replaces a reset window and replays without
   assert.equal(replacementDeletes, 1);
   assert.equal(tombstonesCleared, 1);
   assert.deepEqual(records.map(({ external_id }) => external_id).sort(), ['current-record', 'outside-window']);
+});
+
+test('sync preserves input order with unordered results, stale records, tombstones and batch deletes', async () => {
+  const events = [];
+  const request = syncRequest();
+  request.body.upserts = ['z', 'gone', 'stale', 'a'].map(record_id => ({ ...request.body.upserts[0], record_id }));
+  request.body.deleted_record_ids = ['remove', 'remove2'];
+  const tx = {
+    $queryRaw: async () => [{ id: 7 }],
+    healthConnectSyncState: { findUnique: async () => null, upsert: async () => {} },
+    healthConnectTombstone: {
+      createMany: async ({ data, skipDuplicates }) => {
+        assert.equal(skipDuplicates, true);
+        assert.equal(data.length, 2);
+      },
+      findMany: async () => [{ external_id: 'gone' }]
+    },
+    activityRecord: {
+      findMany: async () => [{ external_id: 'stale', source_updated_at: new Date('2026-07-12Z') }],
+      createManyAndReturn: async ({ data }) => data.map(storedRecord).reverse(),
+      deleteMany: async () => ({ count: 1 })
+    },
+    activityDaySummary: { findMany: async () => [{ local_date: new Date('2026-07-11Z'), observed_at: new Date('2026-07-12Z') }] },
+    syncChange: { createMany: async ({ data }) => events.push(...data) }
+  };
+  const router = loadActivityRouter({ $transaction: async callback => callback(tx) });
+  const res = createRes({ mobileDeviceId: 'phone-1' });
+  await getRouteHandler(router, 'post', '/health-connect/sync')(request, res);
+  assert.equal(res.body.stale_ignored, 1);
+  assert.equal(res.body.tombstoned_ignored, 1);
+  assert.equal(res.body.day_summaries_stale_ignored, 1);
+  assert.deepEqual(events.map(change => change.entity_id.split(':').at(-1)), ['remove', 'remove2', 'z', 'a']);
 });
