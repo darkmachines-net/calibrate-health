@@ -283,8 +283,11 @@ Before public launch, verify registration/verification/recovery email, login/log
 cross-user authorization, session cookies, MCP OAuth/discovery, reminders, mobile API
 access, static app-link association files and HTTPS on the final domain. Hosting has
 a 60-second request limit; exercise long requests and MCP connections through the real
-proxy. Readiness alerts monitor both the direct Cloud Run service and the public
-Hosting origin with certificate verification, covering database and domain routing failures.
+proxy. Cloud Monitoring checks `/api/v1/readyz` over verified HTTPS every minute on
+both the direct Cloud Run service and the public Hosting origin. Each route alerts
+independently when at least two checker locations report failures for three minutes.
+For isolated failures, inspect `log_id("monitoring.googleapis.com/uptime_checks")`
+in Logs Explorer, including when no request reached Cloud Run.
 
 Cloud SQL retains daily backups and seven days of PITR. Rehearse restoration into a
 separate recovery instance, verify representative account/food/weight data there and

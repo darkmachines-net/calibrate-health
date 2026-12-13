@@ -1,4 +1,4 @@
-# All providers are mocked: these tests exercise plans and invariants without cloud credentials or resources.
+# Mocked plans check infrastructure invariants, including both public readiness policies, without cloud access.
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "123456789012", project_id = "calibrate-test" }
@@ -274,6 +274,28 @@ run "public_service_and_operator_alerts" {
   assert {
     condition     = google_monitoring_uptime_check_config.hosting[0].monitored_resource[0].labels.host == "calibrate.example.com" && google_monitoring_uptime_check_config.hosting[0].http_check[0].validate_ssl
     error_message = "Public monitoring must verify HTTPS on the final Hosting origin."
+  }
+  assert {
+    condition = alltrue([
+      for probe in [google_monitoring_uptime_check_config.readiness[0], google_monitoring_uptime_check_config.hosting[0]] :
+      probe.period == "60s" && probe.log_check_failures && probe.http_check[0].path == "/api/v1/readyz" &&
+      probe.http_check[0].use_ssl && probe.http_check[0].validate_ssl
+    ])
+    error_message = "Both routes must check database readiness over verified HTTPS every minute and log failures."
+  }
+  assert {
+    condition = alltrue([
+      for rule in [
+        google_monitoring_alert_policy.readiness[0].conditions[0].condition_threshold[0],
+        google_monitoring_alert_policy.hosting[0].conditions[0].condition_threshold[0]
+      ] :
+      rule.duration == "180s" && rule.trigger[0].count == 2 &&
+      rule.comparison == "COMPARISON_GT" && rule.threshold_value == 0 &&
+      rule.aggregations[0].alignment_period == "60s" && rule.aggregations[0].per_series_aligner == "ALIGN_NEXT_OLDER" &&
+      rule.aggregations[0].cross_series_reducer == "REDUCE_COUNT_FALSE" &&
+      one(rule.aggregations[0].group_by_fields) == "metric.label.checker_location"
+    ])
+    error_message = "Each route must require three minutes of failed checks from at least two distinct locations."
   }
   assert {
     condition     = length(google_billing_budget.app) == 1 && length(local.notification_channels) == 1

@@ -1,4 +1,4 @@
-# Monitor database capacity, migrations, direct readiness and the public Hosting/TLS route; delivery is optional.
+# Monitor database capacity, migrations and sustained multi-location failures on the API and Hosting routes.
 resource "google_monitoring_notification_channel" "operator" {
   count        = var.alert_email == "" ? 0 : 1
   display_name = "Calibrate operator"
@@ -68,10 +68,11 @@ resource "google_monitoring_alert_policy" "migration" {
   }
 }
 resource "google_monitoring_uptime_check_config" "readiness" {
-  count        = var.serve && var.public_access ? 1 : 0
-  display_name = "Calibrate Cloud Run database readiness"
-  timeout      = "10s"
-  period       = "300s"
+  count              = var.serve && var.public_access ? 1 : 0
+  display_name       = "Calibrate Cloud Run database readiness"
+  timeout            = "10s"
+  period             = "60s"
+  log_check_failures = true
   http_check {
     path         = "/api/v1/readyz"
     port         = 443
@@ -89,25 +90,32 @@ resource "google_monitoring_alert_policy" "readiness" {
   combiner              = "OR"
   notification_channels = local.notification_channels
   conditions {
-    display_name = "Readiness fails for five minutes"
+    display_name = "Cloud Run readiness fails in at least two locations for three minutes"
     condition_threshold {
       filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.readiness[0].uptime_check_id}\""
-      comparison      = "COMPARISON_LT"
-      threshold_value = 1
-      duration        = "300s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "180s"
+      # Group by location so multiple checker pods there can only count once toward the trigger.
       aggregations {
-        alignment_period   = "300s"
-        per_series_aligner = "ALIGN_FRACTION_TRUE"
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["metric.label.checker_location"]
+      }
+      trigger {
+        count = 2
       }
     }
   }
 }
 
 resource "google_monitoring_uptime_check_config" "hosting" {
-  count        = var.serve && var.public_access ? 1 : 0
-  display_name = "Calibrate public Hosting and HTTPS readiness"
-  timeout      = "10s"
-  period       = "300s"
+  count              = var.serve && var.public_access ? 1 : 0
+  display_name       = "Calibrate public Hosting and HTTPS readiness"
+  timeout            = "10s"
+  period             = "60s"
+  log_check_failures = true
   http_check {
     path         = "/api/v1/readyz"
     port         = 443
@@ -125,15 +133,20 @@ resource "google_monitoring_alert_policy" "hosting" {
   combiner              = "OR"
   notification_channels = local.notification_channels
   conditions {
-    display_name = "Hosting or HTTPS fails for five minutes"
+    display_name = "Hosting or HTTPS fails in at least two locations for three minutes"
     condition_threshold {
       filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.hosting[0].uptime_check_id}\""
-      comparison      = "COMPARISON_LT"
-      threshold_value = 1
-      duration        = "300s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "180s"
       aggregations {
-        alignment_period   = "300s"
-        per_series_aligner = "ALIGN_FRACTION_TRUE"
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["metric.label.checker_location"]
+      }
+      trigger {
+        count = 2
       }
     }
   }
