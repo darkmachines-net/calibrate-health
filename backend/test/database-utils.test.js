@@ -1,4 +1,4 @@
-/** @file Regression coverage for database utils: resolveDatabaseUrl prefers DATABASE_URL when present. */
+/** @file Database URL, pool and SSL policy, including wiring through the Prisma CLI configuration. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -234,11 +234,12 @@ test('actual Prisma config entrypoint matches runtime settings and supports cred
   const path = require('node:path');
   const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(DB_|DATABASE_URL$|DOTENV_)/i.test(key)));
+  // The in-process matrix above covers every SSL mode. Exercise one conflicting override through Prisma.
   const scenarios = [
     { ...tcpEnv, DB_POOL_MAX: '3', DB_POOL_ACQUIRE_TIMEOUT_SECONDS: '5', DB_POOL_IDLE_TIMEOUT_SECONDS: '30' },
     { DB_SOCKET_DIR: '/cloudsql/example:region:db', DB_NAME: 'app', DB_USER: 'user', DB_PASS: 'p@ss', DB_SSLMODE: 'disable' },
     {},
-    ...['disable', 'require', 'verify-ca', 'verify-full', 'prefer', 'allow'].map((mode) => ({ ...tcpEnv, DB_SSLMODE: ` ${mode.toUpperCase()} ` }))
+    { ...tcpEnv, DB_SSLMODE: ' REQUIRE ' }
   ];
   for (const env of scenarios) {
     const args = Object.keys(env).length ? ['migrate', 'deploy'] : ['generate'];

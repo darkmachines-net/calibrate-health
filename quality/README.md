@@ -12,8 +12,59 @@ There is no evidence-only commit, receipt ledger or extra external-launch gate.
 ESLint, Kotlin documentation lint, and all TypeScript surfaces. Kotlin lint uses Java 17+
 and the isolated [Detekt tool](../tools/kotlin-lint/README.md). `npm run test:lint`
 tests the ESLint enforcement.
-`npm run test:coverage` gathers c8/Jest diagnostics. Global line coverage is not a
-release target; generated bridges and callbacks make it an incomplete risk signal.
+
+### Combined test coverage
+
+Run `npm run test:coverage:all` from the root after `npm run setup`. Open
+`coverage/combined/index.html` to filter by file, inspect missed lines and see
+what Chromium adds beyond the package tests. The same directory holds
+`coverage-summary.json` and a line-only `lcov.info` with repository-relative paths.
+Coverage is diagnostic and has no release threshold.
+
+The default browser selection runs release smoke, food-log productivity and
+barcode recovery on desktop and compact-phone Chrome. For a different selection,
+run the following commands. Playwright arguments replace the default selection.
+
+```sh
+npm run test:coverage
+npm run test:coverage:web -- --project=desktop-chrome e2e/expo-web/nested-settings-routes.spec.ts
+npm run coverage:report
+```
+
+Each browser run replaces the previous samples. It builds a local source-mapped
+Expo export under `coverage/browser/export` and leaves `mobile/dist` alone.
+The reporter checks the package reports against the last successful
+`npm run test:coverage`, verifies the browser sample list and checks embedded
+sources against the checkout. After changing a package report, refresh all
+three with `npm run test:coverage`. After source edits, rerun the full command.
+
+The package LCOV files define the executable lines. Chromium adds a hit when
+a mapped statement starts on one of those lines. The report counts each path
+and line once, keeping web and native implementations distinct. Minification
+can move or remove statements. Browser API fixtures do not exercise backend
+handlers. Device runs, service workers and skipped tests add no browser hits.
+Check the skip counts in the test output.
+
+### Package coverage
+
+`npm run test:coverage` runs the three packages without a browser. Each prints
+a summary and writes its own `coverage/lcov.info`. Use those reports for branch
+and function counts, which differ across runners.
+
+| Command | Scope | Additional reports |
+| --- | --- | --- |
+| `npm run test:coverage:backend` | c8 counts backend `src` and shared TypeScript, including untouched files | `backend/coverage/index.html` and `coverage-summary.json` |
+| `npm run test:coverage:api-client` | Node measures the API transport in `src/client.ts`. Type declarations, generated schemas and the re-export file are outside this scope | Uncovered lines in the terminal |
+| `npm run test:coverage:mobile` | Jest counts Expo routes, client source, module bindings and plugins, including untouched files | `mobile/coverage/lcov-report/index.html` and `coverage-summary.json` |
+
+Before adding a screen test, check the assertions and selected projects in
+[`e2e/expo-web`](../e2e/expo-web). A browser journey can already cover a screen
+that Jest never imports. Follow the route to the implementation Expo loads on
+each platform. For example, the Health Connect web fixture cannot exercise
+native sync cancellation. Test that behavior by mounting the native provider
+and changing accounts while a sync is pending.
+
+### Other checks
 
 PRs run the Lint, Build and Tests checks described in [workflows](../.github/workflows/README.md).
 Fresh database migrations and critical browser smoke stay in Tests; populated upgrades

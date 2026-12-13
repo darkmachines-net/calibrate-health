@@ -1,4 +1,4 @@
-/** @file Check sheet sizing, focus, backdrop accessibility and labeled close actions. */
+/** @file Checks native mounting, sheet sizing, focus, backdrop accessibility and labeled close actions. */
 
 import { StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
@@ -47,6 +47,7 @@ describe('BottomSheetModal', () => {
         expect(resolveSheetEntranceOffset(844, true)).toBe(32);
     });
 
+    // The first render loads native modal modules on a cold Windows coverage run.
     it('keeps the panel hidden until the native modal reports that it is mounted', async () => {
         jest.useFakeTimers();
         try {
@@ -75,7 +76,7 @@ describe('BottomSheetModal', () => {
         } finally {
             jest.useRealTimers();
         }
-    });
+    }, 20_000);
 
     it('anchors the web viewport root while the underlying page is scrolled', async () => {
         const screen = await render(

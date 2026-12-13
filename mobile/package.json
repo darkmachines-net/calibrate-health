@@ -86,6 +86,13 @@
   },
   "jest": {
     "preset": "@react-native/jest-preset",
+    "collectCoverageFrom": [
+      "{app,src,modules}/**/*.{ts,tsx}",
+      "plugins/**/*.js",
+      "!**/*.test.{ts,tsx}",
+      "!**/*.d.ts"
+    ],
+    "coverageReporters": ["text-summary", "json-summary", "json", "lcov", "clover"],
     "moduleNameMapper": {
       "^expo/virtual/env$": "<rootDir>/test/expoVirtualEnv.js",
       "^expo-application$": "<rootDir>/test/expoApplication.js"

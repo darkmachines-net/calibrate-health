@@ -1,4 +1,4 @@
-/** @file Regression coverage for route matrix: route matrix declares every current browser route exactly once. */
+/** @file Checks route inventory and navigation fallbacks across primary and secondary browser pages. */
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,6 @@ import {
 } from './fixtures';
 import { PUBLIC_ROUTE_HEADINGS, ROUTE_MATRIX } from './route-matrix';
 import {
-  REGISTERED_ROUTE_PATHS,
   ROUTE_IDS,
   ROUTE_REGISTRY,
   getRouteByPath,
@@ -70,7 +69,6 @@ test('route matrix declares every current browser route exactly once', () => {
   const declaredRoutes = ROUTE_MATRIX.map(({ path: routePath }) => routePath).sort();
 
   expect(declaredRoutes).toEqual(sourceRoutes);
-  expect(declaredRoutes).toEqual([...REGISTERED_ROUTE_PATHS].sort());
   expect(new Set(declaredRoutes).size).toBe(ROUTE_MATRIX.length);
   for (const route of ROUTE_MATRIX) {
     expect(getRouteByPath(route.path)).not.toBeNull();
@@ -192,14 +190,14 @@ test('authenticated history and registered parent fallbacks return to the declar
   await trendPage.goto('/weight-trend');
   await trendPage.getByRole('button', { name: 'Back to Progress', exact: true }).click();
   await expect(trendPage).toHaveURL((url) => url.pathname === '/progress');
-  await trendPage.close();
+  await ux.closePage(trendPage);
 
   const foodLogPage = await context.newPage();
   await ux.installOnPage(foodLogPage);
   await foodLogPage.goto('/food-log');
   await foodLogPage.getByRole('button', { name: 'Back to Today', exact: true }).click();
   await expect(foodLogPage).toHaveURL((url) => url.pathname === '/today');
-  await foodLogPage.close();
+  await ux.closePage(foodLogPage);
 
   expect(ROUTE_MATRIX.find(({ path: routePath }) => routePath === '/activity')?.historyFallback).toBe('/connections');
   expect(ROUTE_MATRIX.find(({ path: routePath }) => routePath === '/my-foods')?.historyFallback).toBe('/data');

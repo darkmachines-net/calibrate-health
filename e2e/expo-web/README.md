@@ -1,5 +1,12 @@
 # Exported web validation
 
+For [combined line coverage](../../quality/README.md#combined-test-coverage),
+import `test` from `./fixtures`. The fixture saves Chromium counters before
+Playwright navigates, reloads or moves through history, and when a test passes.
+Install secondary tabs with `ux.installOnPage(page)` before navigation and
+use `await ux.closePage(page)` to collect their counters before closing them.
+App-initiated full document replacements can discard earlier counters.
+
 UX validation uses one exported Expo web build and one loopback static server per command.
 `scripts/ux-gates.mjs` selects `playwright.ux.config.ts`; the shared Playwright wrapper owns the
 build/server lifecycle and always tears the server down after the run.

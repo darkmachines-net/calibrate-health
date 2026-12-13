@@ -1,6 +1,7 @@
-/** @file Seed browser tests with unified sessions, goal pace previews and expected API failures. */
+/** @file Shares synthetic sessions, API diagnostics and optional browser coverage across Expo test pages. */
 
 import { PLAN_CHECK_STATUS } from './plan-check.fixture';
+import { createBrowserCoverage } from './browserCoverage';
 import {
   expect,
   test as base,
@@ -120,6 +121,7 @@ export type AuthenticatedApiOptions = {
 };
 
 type FixtureDiagnostics = {
+  intentionalOffline: boolean;
   browserErrors: string[];
   unexpectedApiRequests: string[];
   lastFailedRequest: string | null;
@@ -146,6 +148,8 @@ export type UxHarness = {
   install(state: UxFixtureState, options?: AuthenticatedApiOptions): Promise<UxStateController>;
   /** Installs this fixture on the supplied page and returns its transition controls. */
   installOnPage(page: Page): Promise<UxStateController>;
+  /** Flush any counters for a secondary fixture page before closing its browser target. */
+  closePage(page: Page): Promise<void>;
 };
 
 const AUTHENTICATED_USER = {
@@ -815,10 +819,19 @@ function attachFixtureDiagnostics(page: Page, diagnostics: FixtureDiagnostics): 
     }
   });
 }
-export const test = base.extend<{ ux: UxHarness; diagnostics: void; manualClock: boolean }>({
+export const test = base.extend<{
+  ux: UxHarness; diagnostics: void; manualClock: boolean; browserCoverage: ReturnType<typeof createBrowserCoverage>;
+}>({
   manualClock: [false, { option: true }],
+  browserCoverage: [async ({ page }, use, testInfo) => {
+    const coverage = createBrowserCoverage();
+    await coverage.start(page);
+    await use(coverage);
+    if (testInfo.status === 'passed') await coverage.save();
+  }, { auto: true }],
   diagnostics: [async ({ page, manualClock }, use, testInfo) => {
     const diagnostics: FixtureDiagnostics = {
+      intentionalOffline: false,
       browserErrors: [],
       unexpectedApiRequests: [],
       lastFailedRequest: null,
@@ -854,7 +867,7 @@ export const test = base.extend<{ ux: UxHarness; diagnostics: void; manualClock:
     expect.soft(diagnostics.browserErrors, `Browser errors; ${failureContext}`).toEqual([]);
     expect.soft(diagnostics.unexpectedApiRequests, `Unhandled API requests; ${failureContext}`).toEqual([]);
   }, { auto: true }],
-  ux: async ({ page, context, manualClock }, use) => {
+  ux: async ({ page, context, manualClock, browserCoverage }, use) => {
     let installed: { state: UxFixtureState; options: AuthenticatedApiOptions } | null = null;
     await use({
       install: async (state, options = {}) => {
@@ -866,9 +879,14 @@ export const test = base.extend<{ ux: UxHarness; diagnostics: void; manualClock:
         if (!installed) throw new Error('Install a deterministic UX state before adding a page.');
         const diagnostics = diagnosticsByPage.get(page);
         if (!diagnostics) throw new Error('Primary page diagnostics must be installed before adding a page.');
+        await browserCoverage.start(additionalPage);
         attachFixtureDiagnostics(additionalPage, diagnostics);
         await freezeBrowserInputs(additionalPage, manualClock);
         return installState(additionalPage, context, installed.state, installed.options);
+      },
+      closePage: async (additionalPage) => {
+        await browserCoverage.stop(additionalPage);
+        await additionalPage.close();
       },
     });
   },

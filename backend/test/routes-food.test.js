@@ -1,4 +1,4 @@
-/** @file Regression coverage for routes food: food route: rejects unauthenticated requests via router.use middleware. */
+/** @file Food route authentication, provider selection, and account-local food log snapshot behavior. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -135,338 +135,102 @@ test('food route: GET /search requires query or barcode', async () => {
   assert.deepEqual(res.body, { message: 'Provide a search query or barcode.' });
 });
 
-test('food route: GET /search calls provider.searchFoods and returns provider metadata', async () => {
-  let receivedRequest = null;
-
-  const providerStub = {
-    name: 'openFoodFacts',
-    supportsBarcodeLookup: true,
-    searchFoods: async (request) => {
-      receivedRequest = request;
-      return { items: [{ id: '1', source: 'openFoodFacts', description: 'Test', availableMeasures: [] }] };
+/** Expose ordered provider doubles through the real route, independently tracking attempted searches. */
+async function searchFoods(query, providers, headers = {}) {
+  const calls = [];
+  const enabled = Object.entries(providers).map(([name, search]) => ({
+    name, ready: true, supportsBarcodeLookup: true,
+    async searchFoods(request) {
+      calls.push({ name, request });
+      return search(request, this);
     }
-  };
-
+  }));
   const router = loadFoodRouter({
     prismaStub: {},
     foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'openFoodFacts', label: 'Open Food Facts', supportsBarcodeLookup: true, ready: true },
-        providers: [{ name: 'openFoodFacts', label: 'Open Food Facts', supportsBarcodeLookup: true, ready: true }]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'openFoodFacts') return { provider: providerStub };
-        return { error: 'unknown provider' };
-      }
+      getEnabledFoodDataProviders: () => ({ primary: enabled[0], providers: enabled }),
+      getFoodDataProviderByName: name => ({ provider: enabled.find(provider => provider.name === name) })
     }
   });
-
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = {
-    query: { q: 'apple', page: '2', pageSize: '10', grams: '50', lc: 'en' },
-    headers: { 'accept-language': 'fr-FR,fr;q=0.9' }
-  };
   const res = createRes();
+  await getRouteHandler(router, 'get', '/search')({ query, headers }, res);
+  return { res, calls, order: calls.map(call => call.name) };
+}
 
-  await handler(req, res);
+const hit = source => ({ items: [{ id: '1', source, description: 'Apple', availableMeasures: [] }] });
+const empty = () => ({ items: [] });
+const unavailable = () => { throw new Error('upstream unavailable'); };
+const barcodeQuery = { barcode: '1234567890123' };
 
-  assert.deepEqual(receivedRequest, {
-    query: 'apple',
-    barcode: undefined,
-    page: 2,
-    pageSize: 10,
-    quantityInGrams: 50,
-    languageCode: 'en'
+test('food route: GET /search forwards parsed parameters and returns provider metadata', async () => {
+  const { res, calls } = await searchFoods(
+    { q: 'apple', page: '2', pageSize: '10', grams: '50', lc: 'en' },
+    { openFoodFacts: () => hit('openFoodFacts') },
+    { 'accept-language': 'fr-FR,fr;q=0.9' }
+  );
+  assert.deepEqual(calls[0].request, {
+    query: 'apple', barcode: undefined, page: 2, pageSize: 10, quantityInGrams: 50, languageCode: 'en'
   });
-
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.provider, 'openFoodFacts');
   assert.equal(res.body.supportsBarcodeLookup, true);
-  assert.equal(Array.isArray(res.body.items), true);
+  assert.deepEqual(res.body.items, hit('openFoodFacts').items);
 });
 
 test('food route: GET /search keeps text pagination pinned when a provider returns no matches', async () => {
-  const callOrder = [];
-  const providerA = {
-    name: 'fatsecret',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('fatsecret');
-      return { items: [] };
-    }
-  };
-  const providerB = {
-    name: 'usda',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('usda');
-      return { items: [{ id: '2', source: 'usda', description: 'Apple', availableMeasures: [] }] };
-    }
-  };
-
-  const router = loadFoodRouter({
-    prismaStub: {},
-    foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-        providers: [
-          { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-          { name: 'usda', label: 'USDA FoodData Central', supportsBarcodeLookup: true, ready: true }
-        ]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'fatsecret') return { provider: providerA };
-        if (name === 'usda') return { provider: providerB };
-        return { error: 'unknown provider' };
-      }
-    }
+  const { res, order } = await searchFoods({ q: 'apple', page: '2' }, {
+    fatsecret: empty, usda: () => hit('usda')
   });
-
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = { query: { q: 'apple', page: '2' }, headers: {} };
-  const res = createRes();
-
-  await handler(req, res);
-
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.provider, 'fatsecret');
-  assert.equal(res.body.items.length, 0);
-  assert.deepEqual(callOrder, ['fatsecret']);
+  assert.deepEqual(res.body.items, []);
+  assert.deepEqual(order, ['fatsecret']);
 });
 
-test('food route: GET /search falls back to the next provider when text search errors', async () => {
+test('food route: GET /search falls back on text errors and stops at the first success', async () => {
   const failuresBefore = operationCount('food_provider_request', 'failures');
   const successesBefore = operationCount('food_provider_request', 'successes');
-  const callOrder = [];
-  const providerA = {
-    name: 'fatsecret',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('fatsecret');
-      throw new Error('upstream unavailable');
-    }
-  };
-  const providerB = {
-    name: 'usda',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('usda');
-      return { items: [{ id: '2', source: 'usda', description: 'Apple', availableMeasures: [] }] };
-    }
-  };
-
-  const router = loadFoodRouter({
-    prismaStub: {},
-    foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-        providers: [
-          { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-          { name: 'usda', label: 'USDA FoodData Central', supportsBarcodeLookup: true, ready: true }
-        ]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'fatsecret') return { provider: providerA };
-        if (name === 'usda') return { provider: providerB };
-        return { error: 'unknown provider' };
-      }
-    }
+  const { res, order } = await searchFoods({ q: 'apple' }, {
+    fatsecret: unavailable, usda: () => hit('usda'), openFoodFacts: () => hit('openFoodFacts')
   });
-
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = { query: { q: 'apple' }, headers: {} };
-  const res = createRes();
-
-  await handler(req, res);
-
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.provider, 'usda');
-  assert.equal(res.body.items.length, 1);
-  assert.deepEqual(callOrder, ['fatsecret', 'usda']);
+  assert.deepEqual(res.body.items, hit('usda').items);
+  assert.deepEqual(order, ['fatsecret', 'usda']);
   assert.equal(operationCount('food_provider_request', 'failures'), failuresBefore + 1);
   assert.equal(operationCount('food_provider_request', 'successes'), successesBefore + 1);
 });
 
-test('food route: GET /search falls back to the next provider for barcode lookups', async () => {
-  const callOrder = [];
-  const providerA = {
-    name: 'fatsecret',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('fatsecret');
-      return { items: [] };
-    }
-  };
-  const providerB = {
-    name: 'openFoodFacts',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('openFoodFacts');
-      return { items: [{ id: '1', source: 'openFoodFacts', description: 'Test', availableMeasures: [] }] };
-    }
-  };
-
-  const router = loadFoodRouter({
-    prismaStub: {},
-    foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-        providers: [
-          { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-          { name: 'openFoodFacts', label: 'Open Food Facts', supportsBarcodeLookup: true, ready: true }
-        ]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'fatsecret') return { provider: providerA };
-        if (name === 'openFoodFacts') return { provider: providerB };
-        return { error: 'unknown provider' };
-      }
-    }
+for (const [reason, firstSearch] of [
+  ['no match', empty],
+  ['barcode scope disabled at runtime', (_request, provider) => {
+    provider.supportsBarcodeLookup = false;
+    return hit('fatsecret');
+  }]
+]) {
+  test('food route: GET /search uses the next barcode provider after ' + reason, async () => {
+    const { res, order } = await searchFoods(barcodeQuery, {
+      fatsecret: firstSearch, openFoodFacts: () => hit('openFoodFacts')
+    });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.provider, 'openFoodFacts');
+    assert.equal(res.body.supportsBarcodeLookup, true);
+    assert.deepEqual(res.body.items, hit('openFoodFacts').items);
+    assert.deepEqual(order, ['fatsecret', 'openFoodFacts']);
   });
+}
 
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = { query: { barcode: '1234567890123' }, headers: {} };
-  const res = createRes();
-
-  await handler(req, res);
-
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.provider, 'openFoodFacts');
-  assert.equal(res.body.supportsBarcodeLookup, true);
-  assert.equal(res.body.items.length, 1);
-  assert.deepEqual(callOrder, ['fatsecret', 'openFoodFacts']);
-});
-
-test('food route: GET /search returns empty results when barcode providers return no matches', async () => {
-  const providerA = {
-    name: 'fatsecret',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => ({ items: [] })
-  };
-  const providerB = {
-    name: 'openFoodFacts',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => ({ items: [] })
-  };
-
-  const router = loadFoodRouter({
-    prismaStub: {},
-    foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-        providers: [
-          { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-          { name: 'openFoodFacts', label: 'Open Food Facts', supportsBarcodeLookup: true, ready: true }
-        ]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'fatsecret') return { provider: providerA };
-        if (name === 'openFoodFacts') return { provider: providerB };
-        return { error: 'unknown provider' };
-      }
-    }
-  });
-
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = { query: { barcode: '1234567890123' }, headers: {} };
-  const res = createRes();
-
-  await handler(req, res);
-
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body.items, []);
-});
-
-test('food route: GET /search skips providers that disable barcode lookup at runtime', async () => {
-  const callOrder = [];
-  const providerA = {
-    name: 'fatsecret',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('fatsecret');
-      providerA.supportsBarcodeLookup = false;
-      return { items: [{ id: '1', source: 'fatsecret', description: 'Fallback', availableMeasures: [] }] };
-    }
-  };
-  const providerB = {
-    name: 'openFoodFacts',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      callOrder.push('openFoodFacts');
-      return { items: [{ id: '2', source: 'openFoodFacts', description: 'Barcode', availableMeasures: [] }] };
-    }
-  };
-
-  const router = loadFoodRouter({
-    prismaStub: {},
-    foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-        providers: [
-          { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-          { name: 'openFoodFacts', label: 'Open Food Facts', supportsBarcodeLookup: true, ready: true }
-        ]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'fatsecret') return { provider: providerA };
-        if (name === 'openFoodFacts') return { provider: providerB };
-        return { error: 'unknown provider' };
-      }
-    }
-  });
-
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = { query: { barcode: '1234567890123' }, headers: {} };
-  const res = createRes();
-
-  await handler(req, res);
-
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.provider, 'openFoodFacts');
-  assert.equal(res.body.items.length, 1);
-  assert.deepEqual(callOrder, ['fatsecret', 'openFoodFacts']);
+test('food route: an empty barcode match remains a valid result even if another provider fails', async () => {
+  for (const lastSearch of [empty, unavailable]) {
+    const { res, order } = await searchFoods(barcodeQuery, { fatsecret: empty, openFoodFacts: lastSearch });
+    assert.deepEqual(order, ['fatsecret', 'openFoodFacts']);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.items, []);
+  }
 });
 
 test('food route: GET /search returns 500 when all barcode providers fail', async () => {
-  const providerA = {
-    name: 'fatsecret',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      throw new Error('FatSecret down');
-    }
-  };
-  const providerB = {
-    name: 'openFoodFacts',
-    supportsBarcodeLookup: true,
-    searchFoods: async () => {
-      throw new Error('Open Food Facts down');
-    }
-  };
-
-  const router = loadFoodRouter({
-    prismaStub: {},
-    foodDataStub: {
-      getEnabledFoodDataProviders: () => ({
-        primary: { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-        providers: [
-          { name: 'fatsecret', label: 'FatSecret', supportsBarcodeLookup: true, ready: true },
-          { name: 'openFoodFacts', label: 'Open Food Facts', supportsBarcodeLookup: true, ready: true }
-        ]
-      }),
-      getFoodDataProviderByName: (name) => {
-        if (name === 'fatsecret') return { provider: providerA };
-        if (name === 'openFoodFacts') return { provider: providerB };
-        return { error: 'unknown provider' };
-      }
-    }
-  });
-
-  const handler = getRouteHandler(router, 'get', '/search');
-  const req = { query: { barcode: '1234567890123' }, headers: {} };
-  const res = createRes();
-
-  await handler(req, res);
-
+  const { res } = await searchFoods(barcodeQuery, { fatsecret: unavailable, openFoodFacts: unavailable });
   assert.equal(res.statusCode, 500);
   assert.deepEqual(res.body, { message: 'Unable to search foods right now.' });
 });

@@ -1,4 +1,4 @@
-/** @file Regression coverage for transport: default browser transport preserves the global fetch receiver. */
+/** @file Browser and native request policy, response decoding, timeouts and session recovery. */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -85,17 +85,44 @@ test('request timeout reports a connection timeout rather than a caller abort', 
 });
 
 test('request timeout settles even when the fetch implementation ignores abort', async () => {
+    const errors: unknown[] = [];
     const client = new CalibrateApiClient({
         baseUrl: 'https://calibrate.example',
+        onRequestError: error => errors.push(error),
         fetchImpl: (() => new Promise<Response>(() => undefined)) as typeof fetch,
         requestTimeoutMs: 5
     });
 
     await assert.rejects(
         () => client.getClientConfig(),
-        /Request timed out while connecting to https:\/\/calibrate\.example\./
+        error => {
+            assert.ok(error instanceof Error);
+            assert.match(error.message, /Request timed out while connecting to https:\/\/calibrate\.example\./);
+            assert.deepEqual(errors, [error]);
+            return true;
+        }
     );
 });
+
+for (const status of [408, 429, 500, 502, 503]) {
+    test(`retryable HTTP ${status} reaches the observer without clearing the session`, async () => {
+        const errors: unknown[] = [];
+        const client = new CalibrateApiClient({
+            baseUrl: 'https://calibrate.example',
+            onUnauthorized: () => assert.fail('Retryable failures must keep the session'),
+            onRequestError: error => {
+                errors.push(error);
+                throw new Error('Observers cannot mask the original failure');
+            },
+            fetchImpl: async () => Response.json({ retryable: true }, { status })
+        });
+        await assert.rejects(client.getMe(), { name: 'ApiError', status, retryable: true });
+        assert.equal(errors.length, 1);
+        assert.ok(errors[0] instanceof ApiError);
+        assert.equal(errors[0].status, status);
+        assert.equal(errors[0].retryable, true);
+    });
+}
 
 test('caller abort remains an AbortError and is not rewritten as a timeout', async () => {
     const client = new CalibrateApiClient({
@@ -259,37 +286,84 @@ test('API error metadata bounds field fanout and rejects display-hostile tokens'
     assert.equal(parsed.fieldErrors?.field_0?.length, 8);
 });
 
-test('one successful refresh retries the original request with the replacement token', async () => {
-    const authorizationHeaders: Array<string | null> = [];
-    let accessToken = 'expired-token';
-    let refreshCalls = 0;
-    let unauthorizedCalls = 0;
+test('concurrent protected requests share a refresh and each retry once with the replacement token', async () => {
+    const headers: Array<string | null> = [];
+    let token = 'expired';
+    let refreshes = 0;
     const client = new CalibrateApiClient({
         baseUrl: 'https://calibrate.example',
-        getAccessToken: () => accessToken,
+        getAccessToken: () => token,
         refreshAccessToken: async () => {
-            refreshCalls += 1;
-            accessToken = 'replacement-token';
+            refreshes++;
+            // Let both 401 responses reach the client while this refresh is still in flight.
+            await new Promise<void>(resolve => setImmediate(resolve));
+            token = 'replacement';
             return true;
         },
-        onUnauthorized: () => {
-            unauthorizedCalls += 1;
-        },
-        fetchImpl: (async (_input, init) => {
-            authorizationHeaders.push(new Headers(init?.headers).get('authorization'));
-            if (authorizationHeaders.length === 1) {
-                return new Response('{"message":"expired"}', { status: 401 });
-            }
-            return new Response('{"user":{"id":7}}', { status: 200 });
-        }) as typeof fetch
+        onUnauthorized: () => assert.fail('Recovered requests must keep the session'),
+        fetchImpl: async (_input, init) => {
+            const header = new Headers(init?.headers).get('authorization');
+            headers.push(header);
+            return header === 'Bearer expired'
+                ? Response.json({ message: 'expired' }, { status: 401 })
+                : Response.json({ user: { id: 7 } });
+        }
     });
 
-    const result = await client.getMe();
+    const [me] = await Promise.all([client.getMe(), client.getUserProfile()]);
+    assert.equal(me.user.id, 7);
+    assert.deepEqual(headers, ['Bearer expired', 'Bearer expired', 'Bearer replacement', 'Bearer replacement']);
+    assert.equal(refreshes, 1);
+});
 
-    assert.equal(result.user.id, 7);
-    assert.deepEqual(authorizationHeaders, ['Bearer expired-token', 'Bearer replacement-token']);
-    assert.equal(refreshCalls, 1);
-    assert.equal(unauthorizedCalls, 0);
+test('a transient refresh failure preserves the session and permits a subsequent refresh', async () => {
+    let attempts = 0;
+    let unauthorized = 0;
+    const client = new CalibrateApiClient({
+        baseUrl: 'https://calibrate.example',
+        getAccessToken: () => 'expired',
+        refreshAccessToken: async () => {
+            if (++attempts === 1) throw new Error('refresh network unavailable');
+            return false;
+        },
+        onUnauthorized: () => { unauthorized++; },
+        fetchImpl: async () => Response.json({ message: 'expired' }, { status: 401 })
+    });
+    await assert.rejects(client.getMe(), /refresh network unavailable/);
+    assert.equal(unauthorized, 0);
+    await assert.rejects(client.getMe(), { name: 'ApiError', status: 401 });
+    assert.equal(attempts, 2);
+    assert.equal(unauthorized, 1);
+});
+
+test('native credential endpoints never attach or rotate a prior session on rejection', async () => {
+    const requests: unknown[] = [];
+    const client = new CalibrateApiClient({
+        baseUrl: 'https://calibrate.example',
+        getAccessToken: () => 'other-session',
+        refreshAccessToken: () => assert.fail('Public credentials cannot trigger session refresh'),
+        onUnauthorized: () => assert.fail('Public credentials cannot clear a different session'),
+        fetchImpl: async (url, init) => {
+            requests.push([
+                new URL(String(url)).pathname, init?.method, new Headers(init?.headers).get('authorization'),
+                JSON.parse(String(init?.body))
+            ]);
+            return Response.json({ message: 'rejected' }, { status: 401 });
+        }
+    });
+    const login = { email: 'user@example.com', password: 'synthetic', device_id: 'phone' };
+    const registration = { ...login, accept_terms: true, accept_privacy: true } as const;
+    const rejected = { name: 'ApiError', status: 401 };
+    await assert.rejects(client.loginMobile(login), rejected);
+    await assert.rejects(client.registerMobile(registration), rejected);
+    await assert.rejects(client.refreshMobile('refresh'), rejected);
+    await assert.rejects(client.logoutMobile('revoke'), rejected);
+    assert.deepEqual(requests, [
+        ['/auth/mobile/login', 'POST', null, login],
+        ['/auth/mobile/register', 'POST', null, registration],
+        ['/auth/mobile/refresh', 'POST', null, { refresh_token: 'refresh' }],
+        ['/auth/mobile/logout', 'POST', null, { refresh_token: 'revoke' }]
+    ]);
 });
 
 test('a late 401 from the previous access token reuses the completed refresh', async () => {

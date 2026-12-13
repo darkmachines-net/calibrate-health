@@ -1,4 +1,4 @@
-/** @file Regression coverage for routes nutrition labels: scan endpoint authenticates, validates uploads, and aborts work on disconnect. */
+/** @file HTTP upload validation and disconnect handling with a controllable OCR service. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,19 +6,19 @@ const express = require('express');
 const Module = require('node:module');
 const { once } = require('node:events');
 
-test('scan endpoint authenticates, validates uploads, and aborts work on disconnect', { timeout: 10_000 }, async () => {
+/** Load the TypeScript router before starting the timeout for the HTTP and cancellation assertions. */
+function createScanFixture() {
   const servicePath = require.resolve('../src/services/nutritionLabels/scan');
   const routePath = require.resolve('../src/routes/nutritionLabels');
   const previous = require.cache[servicePath];
   const settingsPath = require.resolve('../src/services/serverSettings');
   const previousSettings = require.cache[settingsPath];
-  let scanningEnabled = true;
+  const scan = { enabled: true, hold: false };
   const settingsStub = new Module(settingsPath);
-  settingsStub.exports = { getServerFeatures: async () => ({ nutrition_label_scanning: scanningEnabled }) };
+  settingsStub.exports = { getServerFeatures: async () => ({ nutrition_label_scanning: scan.enabled }) };
   settingsStub.loaded = true;
   require.cache[settingsPath] = settingsStub;
   const calls = [];
-  let holdScan = false;
   let scanStarted;
   let scanAborted;
   const started = new Promise((resolve) => { scanStarted = resolve; });
@@ -27,7 +27,7 @@ test('scan endpoint authenticates, validates uploads, and aborts work on disconn
   const stub = new Module(servicePath);
   stub.exports = { MAX_LABEL_IMAGE_BYTES: 32, scanNutritionLabel: async (image, signal) => {
     calls.push(image);
-    if (holdScan) {
+    if (scan.hold) {
       assert.ok(signal instanceof AbortSignal);
       scanStarted();
       await new Promise((_resolve, reject) => signal.addEventListener('abort', () => {
@@ -40,12 +40,20 @@ test('scan endpoint authenticates, validates uploads, and aborts work on disconn
   stub.loaded = true;
   require.cache[servicePath] = stub;
   delete require.cache[routePath];
-  const router = require('../src/routes/nutritionLabels').default;
-  if (previousSettings) require.cache[settingsPath] = previousSettings;
-  else delete require.cache[settingsPath];
-  if (previous) require.cache[servicePath] = previous;
-  else delete require.cache[servicePath];
+  try {
+    const router = require('../src/routes/nutritionLabels').default;
+    return { router, scan, calls, draft, started, aborted };
+  } finally {
+    if (previousSettings) require.cache[settingsPath] = previousSettings;
+    else delete require.cache[settingsPath];
+    if (previous) require.cache[servicePath] = previous;
+    else delete require.cache[servicePath];
+  }
+}
 
+const { router, scan, calls, draft, started, aborted } = createScanFixture();
+
+test('scan endpoint authenticates, validates uploads, and aborts work on disconnect', { timeout: 10_000 }, async () => {
   const app = express();
   app.use((req, _res, next) => {
     req.isAuthenticated = () => Boolean(req.headers['x-test-user']);
@@ -66,13 +74,13 @@ test('scan endpoint authenticates, validates uploads, and aborts work on disconn
     let response = await fetch(url, { method: 'POST', body: upload() });
     assert.equal(response.status, 401);
     assert.equal(calls.length, 0);
-    scanningEnabled = false;
+    scan.enabled = false;
     response = await fetch(url, { method: 'POST', headers: { 'x-test-user': '1' }, body: upload(33) });
     assert.equal(response.status, 403);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal((await response.json()).code, 'FEATURE_DISABLED');
     assert.equal(calls.length, 0);
-    scanningEnabled = true;
+    scan.enabled = true;
     response = await fetch(url, { method: 'POST', headers: { 'x-test-user': '1' }, body: upload() });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -85,7 +93,7 @@ test('scan endpoint authenticates, validates uploads, and aborts work on disconn
     response = await fetch(url, { method: 'POST', headers: { 'x-test-user': '1' } });
     assert.equal(response.status, 400);
     assert.equal(calls.length, 1);
-    holdScan = true;
+    scan.hold = true;
     const controller = new AbortController();
     const disconnected = assert.rejects(fetch(url, {
       method: 'POST', headers: { 'x-test-user': '2' }, body: upload(), signal: controller.signal
@@ -93,7 +101,7 @@ test('scan endpoint authenticates, validates uploads, and aborts work on disconn
     await started;
     controller.abort();
     await Promise.all([disconnected, aborted]);
-    holdScan = false;
+    scan.hold = false;
     response = await fetch(url, { method: 'POST', headers: { 'x-test-user': '2' }, body: upload() });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), draft);

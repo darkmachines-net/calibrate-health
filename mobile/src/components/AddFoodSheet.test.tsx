@@ -1,4 +1,4 @@
-/** @file Regression coverage for Add Food Sheet: AddFoodSheet adaptive layout. */
+/** @file Add Food layout, search and quick-entry behavior across online and queued day changes. */
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 import { recordFoodDayReceipt } from '../offline/foodDayReceipts';
@@ -6,7 +6,7 @@ import { createOutboxDispatch, type OutboxDispatch } from '../offline/mutationDi
 import type { QueuedMutation } from '../offline/queuedMutation';
 import React from 'react';
 import { Dimensions, Keyboard, Platform } from 'react-native';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MEAL_PERIODS, type MealPeriod } from '@calibrate/shared';
 import type { RecentFoodSummary } from '@calibrate/api-client';
@@ -30,31 +30,6 @@ const mockApi = {
     getMyFoodsLibrary: jest.fn(),
     createFoodLog: jest.fn()
 };
-
-function createRecentFoodFixture() {
-    return {
-        id: 'recent-1',
-        name: 'Greek yogurt',
-        meal_period: MEAL_PERIODS.BREAKFAST,
-        calories: 150,
-        my_food_id: null,
-        servings_consumed: 1,
-        serving_size_quantity_snapshot: 1,
-        serving_unit_label_snapshot: 'container',
-        calories_per_serving_snapshot: 150,
-        external_source: null,
-        external_id: null,
-        brand_snapshot: null,
-        locale_snapshot: null,
-        barcode_snapshot: null,
-        measure_label_snapshot: null,
-        grams_per_measure_snapshot: null,
-        measure_quantity_snapshot: null,
-        grams_total_snapshot: null,
-        last_logged_at: '2026-08-08T12:00:00.000Z',
-        times_logged: 1
-    };
-}
 
 jest.mock('../auth/AuthContext', () => ({
     useAuth: () => ({
@@ -87,7 +62,7 @@ jest.mock('./BottomSheetModal', () => {
     };
 });
 
-function recentFood(name: string, mealPeriod: MealPeriod): RecentFoodSummary {
+function createRecentFoodFixture(name = 'Greek yogurt', mealPeriod: MealPeriod = MEAL_PERIODS.BREAKFAST): RecentFoodSummary {
     return {
         id: `recent:${name.toLocaleLowerCase().replaceAll(' ', '-')}`,
         name,
@@ -133,6 +108,12 @@ async function renderSheet(seed?: (queryClient: QueryClient) => void) {
     );
 }
 
+async function submitQuickFood(screen: Awaited<ReturnType<typeof renderSheet>>) {
+    await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
+    await fireEvent.changeText(await screen.findByLabelText('Calories'), '120');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+}
+
 describe('AddFoodSheet adaptive layout', () => {
     it('keeps phone search focused while retaining full controls on tablets', () => {
         expect(usesCompactAddFoodLayout(719)).toBe(true);
@@ -167,20 +148,18 @@ describe('AddFoodSheet async resource states', () => {
         onlineManager.setOnline(true);
     });
 
-    // The first sheet render also initializes React Native on a cold Jest cache.
+    // The first sheet render can take over 10 seconds to initialize React Native under cold Windows coverage.
     it.each(['COMPLETE', 'INCOMPLETE'])('reopens a %s day only when food is submitted', async (status) => {
         onlineManager.setOnline(true);
         mockApi.getFoodDay.mockResolvedValue({ date: '2026-08-08', status });
         const screen = await renderSheet();
         await screen.findByText('Adding food reopens this day so you can complete it again.');
         expect(mockApi.setFoodDayStatus).not.toHaveBeenCalled();
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await submitQuickFood(screen);
         await waitFor(() => expect(mockApi.createFoodLog).toHaveBeenCalled());
         expect(mockApi.setFoodDayStatus).toHaveBeenCalledWith({ date: '2026-08-08', status: 'OPEN' }, expect.any(String));
         expect(mockApi.setFoodDayStatus.mock.invocationCallOrder[0]).toBeLessThan(mockApi.createFoodLog.mock.invocationCallOrder[0]);
-    }, 10_000);
+    }, 20_000);
 
     it('queues the food after its reopen when the connection fails', async () => {
         onlineManager.setOnline(true);
@@ -188,9 +167,7 @@ describe('AddFoodSheet async resource states', () => {
         mockApi.setFoodDayStatus.mockRejectedValue(new TypeError('Network request failed'));
         const screen = await renderSheet();
         await screen.findByText('Adding food reopens this day so you can complete it again.');
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await submitQuickFood(screen);
         await waitFor(() => expect(mockEnqueue).toHaveBeenCalledTimes(2));
         expect(mockEnqueue.mock.calls[0]).toEqual(['food-day.set-status', { date: '2026-08-08', status: 'OPEN' }, expect.any(String)]);
         expect(mockEnqueue.mock.calls[1]).toEqual(['food.create', expect.objectContaining({ date: '2026-08-08', calories: 120 })]);
@@ -214,10 +191,8 @@ describe('AddFoodSheet async resource states', () => {
         mockEnqueue.mockImplementation((operation: string, payload: unknown) => dispatch(enqueue => enqueue(operation, payload)));
         const screen = await renderSheet();
         await screen.findByText('Adding food reopens this day so you can complete it again.');
-        onlineManager.setOnline(false);
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await act(async () => { onlineManager.setOnline(false); });
+        await submitQuickFood(screen);
         await waitFor(() => expect(order).toEqual(['OPEN']));
         const competing = dispatch(enqueue => enqueue('food-day.set-status', { date: '2026-08-08', status: 'COMPLETE' }));
         release(); await competing;
@@ -229,9 +204,7 @@ describe('AddFoodSheet async resource states', () => {
         const rows = [{ id: 'prior-day', namespace: 'test', sequence: 1, state: 'pending', attemptCount: 0, lastError: null, createdAt: 1, updatedAt: 1, operation, payload: { date: '2026-08-08', status: 'COMPLETE', is_complete: true } } as QueuedMutation];
         mockWithOutbox = createOutboxDispatch('stale-open-' + operation, async () => rows, async (kind, payload) => { rows.push({ operation: kind, payload } as QueuedMutation); }, () => true);
         const screen = await renderSheet(client => client.setQueryData(['mobile-food-day', '2026-08-08'], { date: '2026-08-08', status: 'OPEN' }));
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await submitQuickFood(screen);
         await waitFor(() => expect(rows.map(row => (row.payload as { status?: string }).status ?? row.operation)).toEqual(['COMPLETE', 'OPEN', 'food.create']));
         expect(mockApi.createFoodLog).not.toHaveBeenCalled();
     });
@@ -241,9 +214,7 @@ describe('AddFoodSheet async resource states', () => {
         const write = jest.fn(async () => undefined);
         mockWithOutbox = createOutboxDispatch('stale-paused', async () => rows, write, () => true);
         const screen = await renderSheet(client => client.setQueryData(['mobile-food-day', '2026-08-08'], { date: '2026-08-08', status: 'OPEN' }));
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await submitQuickFood(screen);
         await screen.findByRole('alert');
         expect(write).not.toHaveBeenCalled();
         expect(mockApi.createFoodLog).not.toHaveBeenCalled();
@@ -263,9 +234,7 @@ describe('AddFoodSheet async resource states', () => {
         }
         mockWithOutbox = createOutboxDispatch(namespace, async () => kind === 'receipt' ? [] : rows, write, () => true, true);
         const screen = await renderSheet(client => client.setQueryData(['mobile-food-day', '2026-08-08'], { date: '2026-08-08', status: 'PAUSED' }));
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await submitQuickFood(screen);
         if (allowed) await waitFor(() => expect(write).toHaveBeenCalledWith('food.create', expect.objectContaining({ date: '2026-08-08', calories: 120 }), 'food-operation-id'));
         else { await screen.findByRole('alert'); expect(write).not.toHaveBeenCalled(); }
         expect(mockApi.setFoodDayStatus).not.toHaveBeenCalled();
@@ -278,9 +247,7 @@ describe('AddFoodSheet async resource states', () => {
         mockApi.setFoodDayStatus.mockRejectedValue(new Error('Unable to reopen day'));
         const screen = await renderSheet();
         await screen.findByText('Adding food reopens this day so you can complete it again.');
-        await fireEvent.press(screen.getByRole('radio', { name: 'Quick' }));
-        await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
-        await fireEvent.press(screen.getByRole('button', { name: 'Add & close' }));
+        await submitQuickFood(screen);
         await screen.findByRole('alert');
         expect(mockApi.createFoodLog).not.toHaveBeenCalled();
         expect(mockEnqueue).not.toHaveBeenCalled();
@@ -290,8 +257,8 @@ describe('AddFoodSheet async resource states', () => {
         onlineManager.setOnline(true);
         mockApi.getRecentFoods.mockImplementation(({ meal_period }: { meal_period?: MealPeriod }) => Promise.resolve({
             items: meal_period === MEAL_PERIODS.AFTERNOON_SNACK
-                ? [recentFood('Snack yogurt', MEAL_PERIODS.AFTERNOON_SNACK)]
-                : [recentFood('Breakfast oats', MEAL_PERIODS.BREAKFAST)]
+                ? [createRecentFoodFixture('Snack yogurt', MEAL_PERIODS.AFTERNOON_SNACK)]
+                : [createRecentFoodFixture('Breakfast oats')]
         }));
         const screen = await renderSheet();
 

@@ -1,4 +1,4 @@
-/** @file Regression coverage for offline workspace: auth outage retains a local weigh-in across reload and replays after reconnection. */
+/** @file Checks offline writes, recovery and account isolation across reloads and concurrent browser tabs. */
 
 import { expect, test, expectApiFailure, activateFixtureOffline } from './fixtures';
 
@@ -476,7 +476,7 @@ test('a stale second tab queues day completion after durable food intent', async
     await activateFixtureOffline(page);
     await page.context().setOffline(false);
     await expect.poll(() => applied).toEqual(['food', 'complete']);
-    await other.close();
+    await ux.closePage(other);
 });
 
 test('logout still clears the UI and revokes the browser session when intent storage rejects writes', async ({ page, ux }) => {
@@ -583,7 +583,7 @@ test('a stale second tab cannot copy server food before another tabs saved food 
     await copy.getByLabel('Copy to date').fill('2026-07-20');
     await copy.getByRole('button', { name: 'Copy day', exact: true }).click();
     await expect(copy).toContainText('Synchronize saved changes before copying food.');
-    expect(copies).toBe(0); await other.close();
+    expect(copies).toBe(0); await ux.closePage(other);
 });
 
 test('a stale completed-day action cannot reopen a pause queued in another tab', async ({ page, context, ux }) => {
@@ -608,5 +608,5 @@ test('a stale completed-day action cannot reopen a pause queued in another tab',
     await expect(page.getByText('Tracking changed to paused. Resume tracking or explicitly backfill this day before changing its status.', { exact: true })).toBeVisible();
     expect(writes).toBe(0);
     await expect(other.getByTestId('offline-workspace-status')).toContainText('1 pending changes');
-    await other.close();
+    await ux.closePage(other);
 });

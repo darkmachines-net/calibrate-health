@@ -40,12 +40,19 @@
           ]
         },
         {
+          "id": "api-client-session-recovery",
+          "npmScript": "test:api-client",
+          "scriptCommand": "npm --prefix packages/api-client test",
+          "paths": ["packages/api-client/test/transport.test.ts"],
+          "capabilities": ["success", "invalid-or-expired-credential", "replay-or-idempotency"]
+        },
+        {
           "id": "native-client-auth-recovery",
           "npmScript": "test:mobile",
           "scriptCommand": "npm --prefix mobile test",
           "paths": [
-            "mobile/src/auth/apiClientAuth.test.ts",
             "mobile/src/auth/storage.test.ts",
+            "mobile/src/auth/AuthContext.test.tsx",
             "mobile/src/wear/pairing.test.ts",
             "mobile/src/wear/accountCleanup.test.ts"
           ],
@@ -77,9 +84,10 @@
           "paths": [
             "mobile/src/offline/operations.test.ts",
             "mobile/src/offline/outbox.test.ts",
-            "mobile/src/offline/reconciler.test.ts"
+            "mobile/src/offline/reconciler.test.ts",
+            "mobile/src/offline/useOfflineReplayExecutor.test.tsx"
           ],
-          "capabilities": ["durable-retry", "duplicate-replay", "reconnect"]
+          "capabilities": ["durable-retry", "duplicate-replay", "account-or-server-isolation", "reconnect"]
         },
         {
           "id": "health-connect-checkpoints",
@@ -87,6 +95,7 @@
           "scriptCommand": "npm --prefix mobile test",
           "paths": [
             "mobile/src/healthConnect/storageScope.test.ts",
+            "mobile/src/healthConnect/provider.test.tsx",
             "mobile/src/healthConnect/sync.test.ts"
           ],
           "capabilities": [
@@ -203,6 +212,8 @@
             "backend/test/units-utils.test.js",
             "backend/test/goal-validation.test.js",
             "backend/test/routes-food.test.js",
+            "backend/test/fatsecret-provider.test.js",
+            "backend/test/routes-calorie-plan.test.js",
             "backend/test/routes-goals.test.js",
             "backend/test/routes-metrics.test.js",
             "backend/test/weight-trend.test.js",
@@ -230,6 +241,7 @@
             "mobile/src/utils/dates.test.ts",
             "mobile/src/food/serving.test.ts",
             "mobile/src/utils/goals.test.ts",
+            "mobile/src/progress/MaintenanceGoalEditor.test.tsx",
             "mobile/src/components/GoalProgressCard.test.tsx",
             "mobile/src/components/WeightTrendCard.test.tsx",
             "mobile/src/weightTrend/geometry.test.ts",
