@@ -192,6 +192,28 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     assert.equal(new Set([...first.value.items, ...second.value.items].map(item => item.id)).size, 48);
     assert.equal(second.rows, 25);
 
+    // Populate enough independent snapshots for the planner to choose the recent-food access path.
+    await admin.query('SET search_path TO "' + schema + '"');
+    await admin.query(`
+      INSERT INTO "FoodLog"(user_id, name, calories, meal_period, local_date, created_at)
+      SELECT $1, 'sample', 100, 'LUNCH', current_date, now() - i * interval '1 minute'
+      FROM generate_series(1, 10000) i
+    `, [user.id]);
+    await admin.query('ANALYZE "FoodLog"');
+    const recent = await admin.query(`
+      EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM "FoodLog"
+      WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 200
+    `, [user.id]);
+    const plan = recent.rows[0]['QUERY PLAN'][0].Plan;
+    assert.equal(plan['Actual Rows'], 200);
+    assert.equal(plan.Plans[0]['Index Name'], 'FoodLog_user_id_created_at_id_idx');
+    const links = await admin.query(`
+      SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname IN
+        ('FoodLog_my_food_id_linked_idx', 'RecipeIngredient_source_my_food_id_linked_idx')
+        AND indexdef LIKE '%IS NOT NULL%'
+    `, [schema]);
+    assert.equal(links.rowCount, 2);
+
     const { createAndSendScheduledReminders } = require('../src/services/reminderScheduler');
     await db.user.createMany({ data: Array.from({ length: 100 }, (_, i) => ({
       email: 'reminder-' + i + '@synthetic.invalid', password_hash: 'synthetic', email_verified_at: at(1),
