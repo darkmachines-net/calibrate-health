@@ -1,4 +1,4 @@
-/** @file Offline receipts belong to the originating account and server, including across in-flight session changes. */
+/** @file Dated metric receipts belong to the originating account and server, even across in-flight session changes. */
 
 import { renderHook } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -36,7 +36,7 @@ test('a confirmed replay updates and persists the current account workspace', as
     const { result, client } = await setup();
     mockApi.addMetric.mockResolvedValueOnce(receipt);
     await result.current(mutation);
-    expect(client.getQueryData(['mobile-metrics'])).toEqual([receipt]);
+    expect(client.getQueryData(['mobile-metrics', payload.date])).toEqual([receipt]);
     expect(saveOfflineWorkspace).toHaveBeenCalledWith(serverUrl, original.user, client);
 });
 
@@ -57,6 +57,6 @@ test.each([
     await expect(pending).rejects.toThrow('Offline account scope changed');
     await expect(replay(mutation)).rejects.toThrow('Offline account scope changed');
     expect(mockApi.addMetric).toHaveBeenCalledTimes(1);
-    expect(client.getQueryData(['mobile-metrics'])).toBeUndefined();
+    expect(client.getQueriesData({ queryKey: ['mobile-metrics'] })).toEqual([]);
     expect(saveOfflineWorkspace).not.toHaveBeenCalled();
 });
