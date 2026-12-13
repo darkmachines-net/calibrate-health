@@ -60,4 +60,10 @@ it('preserves cached tracking through successful cold authentication before any 
     await hydrateVerifiedOfflineWorkspace('https://one.test', 8, other, () => true);
     await hydrateVerifiedOfflineWorkspace('https://one.test', 7, other, () => false);
     expect(other.getQueryData(['mobile-metrics'])).toBeUndefined();
+    const dated = ['mobile-metrics', '2026-07-01'];
+    cold.setQueryData(dated, [{ id: 2, weight: 87 }]);
+    await saveOfflineWorkspace('https://one.test', USER, cold);
+    await hydrateVerifiedOfflineWorkspace('https://one.test', 7, other, () => true);
+    expect(other.getQueryData(dated)).toEqual([{ id: 2, weight: 87 }]);
+    expect(other.getQueryData(['mobile-metrics'])).toBeUndefined();
 });

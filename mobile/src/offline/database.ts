@@ -3,7 +3,7 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
 const OUTBOX_DATABASE_NAME = 'calibrate-offline.db';
-const OUTBOX_SCHEMA_VERSION = 1;
+const OUTBOX_SCHEMA_VERSION = 2;
 
 export type OutboxDatabase = Pick<
     SQLiteDatabase,
@@ -29,6 +29,9 @@ async function initializeDatabase(database: SQLiteDatabase): Promise<SQLiteDatab
         );
         CREATE INDEX IF NOT EXISTS queued_mutations_replay_order
             ON queued_mutations(namespace, state, sequence);
+        -- FIFO spans every state. A failed or replaying head must block newer entries.
+        CREATE INDEX IF NOT EXISTS queued_mutations_fifo
+            ON queued_mutations(namespace, sequence);
         PRAGMA user_version = ${OUTBOX_SCHEMA_VERSION};
     `);
     return database;
