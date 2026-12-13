@@ -1,4 +1,4 @@
-/** @file Account data export and deletion with credential/session cleanup and explicit transactional boundaries. */
+/** @file Versioned tracking history export and transactional account deletion with credential cleanup. */
 
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
@@ -340,7 +340,7 @@ export async function exportAccountData(userId: number, now = new Date()): Promi
   return serializeAccountExport(user, now);
 }
 
-/** Serialize the versioned user-owned data export, excluding credentials and internal session/reconciliation metadata. */
+/** Export user data without credentials or reconciliation metadata, deriving legacy day completion from status. */
 export function serializeAccountExport(user: AccountExportRow, now = new Date()): AccountExport {
   const profileImage = user.profile_image && user.profile_image_mime_type
     ? {
@@ -434,23 +434,19 @@ export function serializeAccountExport(user: AccountExportRow, now = new Date())
       grams_total_snapshot: log.grams_total_snapshot,
       created_at: toIsoDateTime(log.created_at)
     })),
-    food_log_days: user.food_log_days.map((day) => {
-      const legacyDay = day as typeof day & { is_complete?: boolean };
-      const status = day.status ?? (legacyDay.is_complete ? 'COMPLETE' : 'OPEN');
-      return {
+    food_log_days: user.food_log_days.map((day) => ({
       id: day.id,
       local_date: toIsoDate(day.local_date),
-      status,
-      origin: day.origin ?? 'USER',
-      is_complete: status === 'COMPLETE',
+      status: day.status,
+      origin: day.origin,
+      is_complete: day.status === 'COMPLETE',
       completed_at: day.completed_at ? toIsoDateTime(day.completed_at) : null,
       comparison_target_kcal: day.comparison_target_kcal ?? null,
       comparison_maintenance_kcal: day.comparison_maintenance_kcal ?? null,
       comparison_captured_at: day.comparison_captured_at ? toIsoDateTime(day.comparison_captured_at) : null,
       created_at: toIsoDateTime(day.created_at),
       updated_at: toIsoDateTime(day.updated_at)
-    };
-    }),
+    })),
     daily_calorie_plans: user.daily_calorie_plans.map((plan) => ({
       local_date: toIsoDate(plan.local_date), timezone: plan.timezone,
       observed_at: toIsoDateTime(plan.observed_at), calculation_version: plan.calculation_version,

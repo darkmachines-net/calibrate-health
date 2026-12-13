@@ -1,4 +1,4 @@
-/** @file Regression coverage for goal pace: adjustment preserves identity, baseline, target intent and 33% progress; replay and unchanged save are harmless. */
+/** @file Goal pace, idempotency and historical corrections across account-local revision boundaries. */
 
 const test = require('node:test'), assert = require('node:assert/strict'), Module = require('node:module');
 const { Prisma } = require('@prisma/client');
@@ -61,6 +61,8 @@ test('local year boundary and same-day ordering preserve earlier pace; scheduled
     assert.equal(day.goal.daily_deficit, 750);
     assert.equal(later.goal.daily_deficit, 750);
     assert.equal(later.evaluation.targetAdjustment, 100);
+    assert.equal(later.evaluation.tdee, day.evaluation.tdee);
+    assert.equal(later.evaluation.dailyCalorieTarget, day.evaluation.dailyCalorieTarget + 100);
 });
 test('stale editor, changed profile, another goal and reused operation never overwrite a newer plan', async () => {
     const f = fixture(), preview = await f.call('get', '/pace-options'), body = { daily_deficit: 250, expected_plan_version: preview.body.expected_plan_version };

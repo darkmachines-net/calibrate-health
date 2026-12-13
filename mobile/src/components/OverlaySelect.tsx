@@ -1,6 +1,5 @@
-/** @file Overlay Select: Legacy controlled-select adapter. Existing callers keep ownership of closing after selection while receiving the shared accessible combobox. */
+/** @file Controlled combobox adapter for callers that manage dismissal after selection. */
 
-import type { StyleProp, ViewStyle } from 'react-native';
 import { Combobox, type ComboboxOption } from './Combobox';
 
 export type OverlaySelectOption<T extends string> = ComboboxOption<T>;
@@ -12,13 +11,10 @@ type OverlaySelectProps<T extends string> = {
     isOpen: boolean;
     onToggle: () => void;
     onChange: (value: T) => void;
-    placeholder?: string;
-    style?: StyleProp<ViewStyle>;
 };
 
 /**
- * Legacy controlled-select adapter. Existing callers keep ownership of
- * closing after selection while receiving the shared accessible combobox.
+ * Forward open-state changes to the owner and leave the menu open until the owner dismisses it.
  */
 export function OverlaySelect<T extends string>({
     accessibilityLabel,
@@ -26,9 +22,7 @@ export function OverlaySelect<T extends string>({
     options,
     isOpen,
     onToggle,
-    onChange,
-    placeholder,
-    style
+    onChange
 }: OverlaySelectProps<T>) {
     return (
         <Combobox
@@ -40,10 +34,8 @@ export function OverlaySelect<T extends string>({
                 if (nextOpen !== isOpen) onToggle();
             }}
             onChange={onChange}
-            placeholder={placeholder}
             hideLabel
             closeOnSelect={false}
-            containerStyle={style}
         />
     );
 }

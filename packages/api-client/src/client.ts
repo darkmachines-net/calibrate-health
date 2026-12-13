@@ -1,4 +1,4 @@
-/** @file Typed HTTP endpoints, password/provider authentication, session refresh and privacy-safe API error decoding. */
+/** @file Expo HTTP operations with cookie or bearer authentication, session refresh and privacy-safe errors. */
 
 import type {
     AccountExport,
@@ -8,7 +8,6 @@ import type {
     BrowserAuthResponse,
     BrowserRegistrationRequest,
     BrowserPushSubscriptionPayload,
-    CalibrationStatusResponse,
     PlanCheckResponse,
     CaloriePlanOptionsRequest,
     CaloriePlanOptionsResponse,
@@ -53,23 +52,16 @@ import type {
     MobileSocialAuthRequest,
     MobileSocialProvidersResponse,
     NativeProviderCredential,
-    MobileSessionSummary,
     EmailVerificationConfirmRequest,
     EmailVerificationConfirmResponse,
     EmailVerificationResendRequest,
     LegalAcceptanceStatus,
     LegalAcceptanceRequest,
-    MarkAllInAppNotificationsReadResponse,
     MessageResponse,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
     WearPairingCredentialRequest,
     WearPairingCredentialResponse,
-    WearPairingExchangeRequest,
-    WearMobileAuthResponse,
-    WatchMutationRequest,
-    WatchMutationResponse,
-    WatchSnapshotFetchResult,
     CreateRecipePayload,
     MyFoodDetail,
     MyFoodsLibraryQuery,
@@ -81,8 +73,6 @@ import type {
     OnboardingCompleteResponse,
     RecentFoodsQuery,
     RecentFoodsResponse,
-    SyncChangesResponse,
-    ScheduledCalibrationChange,
     TrendMetricsResponse,
     UpdateMyFoodPayload,
     UserClientPayload,
@@ -211,8 +201,6 @@ type RequestOptions = RequestInit & {
     timeoutMs?: number;
     auth?: boolean;
     json?: unknown;
-    acceptNotModified?: boolean;
-    responseMetadata?: boolean;
 };
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -334,8 +322,6 @@ export class CalibrateApiClient {
         const {
             auth = true,
             json,
-            acceptNotModified = false,
-            responseMetadata = false,
             timeoutMs = this.requestTimeoutMs,
             ...fetchOptions
         } = options;
@@ -412,14 +398,6 @@ export class CalibrateApiClient {
             }
         }
 
-        if (response.status === 304 && acceptNotModified) {
-            return {
-                body: null,
-                etag: response.headers.get('etag'),
-                notModified: true
-            } as T;
-        }
-
         if (!response.ok) {
             if (response.status === 426 && isClientUpgradeRequirement(body)) {
                 await this.onClientUpgradeRequired?.(body);
@@ -448,13 +426,6 @@ export class CalibrateApiClient {
         }
 
         if (response.status === 204) return undefined as T;
-        if (responseMetadata) {
-            return {
-                body,
-                etag: response.headers.get('etag'),
-                notModified: false
-            } as T;
-        }
         return body as T;
     }
 
@@ -637,56 +608,10 @@ export class CalibrateApiClient {
         });
     }
 
-    /** Lists native sessions belonging to the authenticated account. */
-    getMobileSessions(): Promise<{ sessions: MobileSessionSummary[] }> {
-        return this.request<{ sessions: MobileSessionSummary[] }>('/auth/mobile/sessions');
-    }
-
-    /** Revokes one account-owned native session and reports whether it was active. */
-    revokeMobileSession(sessionId: number): Promise<{ ok: true; revoked: boolean }> {
-        return this.request<{ ok: true; revoked: boolean }>(`/auth/mobile/sessions/${sessionId}`, {
-            method: 'DELETE'
-        });
-    }
-
-    /** Revokes other native sessions while retaining the caller's session. */
-    revokeOtherMobileSessions(): Promise<{ ok: true; revoked: number }> {
-        return this.request<{ ok: true; revoked: number }>('/auth/mobile/sessions/revoke-others', {
-            method: 'POST'
-        });
-    }
-
     /** Requests a short-lived credential scoped to the selected Wear pairing request. */
     issueWearPairingCredential(payload: WearPairingCredentialRequest): Promise<WearPairingCredentialResponse> {
         return this.request<WearPairingCredentialResponse>('/auth/mobile/wear/pairing-credential', {
             method: 'POST',
-            json: payload
-        });
-    }
-
-    /** Exchanges the one-time pairing credential for watch-scoped native authentication. */
-    exchangeWearPairingCredential(payload: WearPairingExchangeRequest): Promise<WearMobileAuthResponse> {
-        return this.request<WearMobileAuthResponse>('/auth/mobile/wear/pair', {
-            method: 'POST',
-            auth: false,
-            json: payload
-        });
-    }
-
-    /** Fetches the compact watch snapshot, preserving ETag metadata and a possible not-modified response. */
-    getWatchSnapshot(ifNoneMatch?: string): Promise<WatchSnapshotFetchResult> {
-        return this.request<WatchSnapshotFetchResult>('/api/watch', {
-            headers: ifNoneMatch ? { 'if-none-match': ifNoneMatch } : undefined,
-            acceptNotModified: true,
-            responseMetadata: true
-        });
-    }
-
-    /** Submits a watch mutation with its stable operation ID for idempotent server processing. */
-    executeWatchMutation(payload: WatchMutationRequest, operationId: string): Promise<WatchMutationResponse> {
-        return this.request<WatchMutationResponse>('/api/watch/mutations', {
-            method: 'POST',
-            headers: buildOperationHeaders(operationId),
             json: payload
         });
     }
@@ -793,38 +718,9 @@ export class CalibrateApiClient {
         });
     }
 
-    /** Reads the retired calibration response and previously accepted future changes; use getPlanCheck for current trends. */
-    getCalibrationStatus(): Promise<CalibrationStatusResponse> {
-        return this.request<CalibrationStatusResponse>('/api/calibration/status');
-    }
-
     /** Read descriptive tracking windows and saved weekly reports without evaluating or changing the calorie plan. */
     getPlanCheck(): Promise<PlanCheckResponse> {
         return this.request<PlanCheckResponse>('/api/plan-check');
-    }
-
-    /** Legacy wire compatibility only: current servers reject new recommendation applications with HTTP 409. */
-    applyCalibrationRecommendation(id: number, operationId?: string): Promise<ScheduledCalibrationChange> {
-        return this.request<ScheduledCalibrationChange>(
-            `/api/calibration/recommendations/${encodeURIComponent(String(id))}/apply`,
-            {
-                method: 'POST',
-                headers: buildOperationHeaders(operationId),
-                json: {}
-            }
-        );
-    }
-
-    /** Cancels the identified recommendation and returns refreshed calibration status. */
-    cancelCalibrationRecommendation(id: number, operationId?: string): Promise<CalibrationStatusResponse> {
-        return this.request<CalibrationStatusResponse>(
-            `/api/calibration/recommendations/${encodeURIComponent(String(id))}/cancel`,
-            {
-                method: 'POST',
-                headers: buildOperationHeaders(operationId),
-                json: {}
-            }
-        );
     }
 
     /** List raw measurements, optionally just the latest on or before an inclusive local date. */
@@ -1132,13 +1028,6 @@ export class CalibrateApiClient {
         return this.request<{ tracking_start_date: string }>('/api/user/tracking-history');
     }
 
-    /** Reads the next server change page after an opaque synchronization cursor. */
-    getSyncChanges(after = '0', limit?: number): Promise<SyncChangesResponse> {
-        const query = new URLSearchParams({ after });
-        if (limit !== undefined) query.set('limit', String(limit));
-        return this.request<SyncChangesResponse>(`/api/sync/changes?${query.toString()}`);
-    }
-
     /** Lists stored activity summaries within optional local-date boundaries. */
     getActivityDays(params: { start?: string; end?: string; includeRecords?: boolean } = {}): Promise<ActivityDaysResponse> {
         const query = new URLSearchParams();
@@ -1214,13 +1103,6 @@ export class CalibrateApiClient {
         });
     }
 
-    /** Marks all current account notifications as read and returns the affected count. */
-    markAllInAppNotificationsRead(): Promise<MarkAllInAppNotificationsReadResponse> {
-        return this.request<MarkAllInAppNotificationsReadResponse>('/api/notifications/in-app/read-all', {
-            method: 'PATCH'
-        });
-    }
-
     /** Uploads a processed avatar data URL and returns the updated user payload. */
     updateProfileImage(dataUrl: string): Promise<{ user: UserClientPayload }> {
         return this.request<{ user: UserClientPayload }>('/api/user/profile-image', {
@@ -1261,14 +1143,6 @@ export class CalibrateApiClient {
     registerNativePushSubscription(payload: NativePushSubscriptionPayload): Promise<{ ok: true }> {
         return this.request<{ ok: true }>('/api/notifications/native-subscription', {
             method: 'POST',
-            json: payload
-        });
-    }
-
-    /** Removes matching native push delivery details from the current account. */
-    unregisterNativePushSubscription(payload: Partial<NativePushSubscriptionPayload>): Promise<{ ok: true }> {
-        return this.request<{ ok: true }>('/api/notifications/native-subscription', {
-            method: 'DELETE',
             json: payload
         });
     }

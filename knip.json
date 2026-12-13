@@ -10,14 +10,15 @@
       "entry": [
         ".codex/local-environment.setup.mjs",
         "scripts/reset-test-user-onboarding.mjs",
-        "scripts/release-hooks.mjs"
+        "scripts/release-hooks.mjs",
+        "tools/calibration-lab/main.tsx"
       ],
       "project": [
         ".codex/**/*.mjs",
         "deploy/**/*.{js,mjs,ts}",
         "e2e/**/*.{ts,tsx}",
         "scripts/**/*.{js,cjs,mjs,ts}",
-        "tools/**/*.{js,cjs,mjs,ts}",
+        "tools/**/*.{js,cjs,mjs,ts,tsx}",
         "*.{js,cjs,mjs,ts}"
       ],
       "ignoreDependencies": [
@@ -76,13 +77,7 @@
       "ignoreDependencies": ["@babel/runtime!", "abort-controller", "regenerator-runtime", "whatwg-fetch"]
     },
     "shared": {
-      "entry": [
-        "calibrationScenarios.ts"
-      ],
-      "project": [
-        "*.ts!",
-        "!calibrationScenarios.ts!"
-      ]
+      "project": ["*.ts!"]
     },
     "packages/api-client": {
       "project": [

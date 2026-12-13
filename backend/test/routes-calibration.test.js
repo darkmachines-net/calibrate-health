@@ -1,4 +1,4 @@
-/** @file Regression coverage for routes calibration: calibration route requires authentication. */
+/** @file Legacy status and cancellation remain available while new calorie adjustments return a conflict. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,6 +11,8 @@ function stubModule(resolvedPath, exports) {
   require.cache[resolvedPath] = moduleInstance;
 }
 
+class CalibrationConflictError extends Error {}
+
 function loadRouter(service) {
   const routePath = require.resolve('../src/routes/calibration');
   const servicePath = require.resolve('../src/services/calibration');
@@ -18,7 +20,6 @@ function loadRouter(service) {
   const previousService = require.cache[servicePath];
   const previousOperations = require.cache[operationsPath];
   delete require.cache[routePath];
-  class CalibrationConflictError extends Error {}
   class ClientOperationConflictError extends Error {}
   stubModule(servicePath, { CalibrationConflictError, ...service });
   stubModule(operationsPath, {
@@ -58,25 +59,20 @@ test('calibration route requires authentication', async () => {
   assert.equal(res.statusCode, 401);
 });
 
-test('calibration status delegates to on-demand evaluation', async () => {
-  const expected = { evaluation: { status: 'insight' } };
+test('calibration status returns a non-actionable assessment', async () => {
+  const expected = { evaluation: { status: 'not_ready' }, recommendation: null };
   const router = loadRouter({ buildCalibrationStatus: async (userId) => ({ ...expected, userId }) });
   const res = response();
   await handler(router, 'get', '/status')({ user: { id: 17 } }, res);
   assert.deepEqual(res.body, { ...expected, userId: 17 });
 });
 
-test('apply route forwards the recommendation and operation identifiers', async () => {
+test('apply route preserves the retirement conflict after parsing identifiers', async () => {
   let received = null;
   const router = loadRouter({
     applyCalibrationRecommendation: async (options) => {
       received = options;
-      return {
-        recommendationId: options.recommendationId,
-        targetAdjustmentKcal: -125,
-        dailyCalorieBudgetKcal: 1775,
-        effectiveLocalDate: '2026-08-01'
-      };
+      throw new CalibrationConflictError('Recommendations retired');
     }
   });
   const res = response();
@@ -88,7 +84,8 @@ test('apply route forwards the recommendation and operation identifiers', async 
   };
   await handler(router, 'post', '/recommendations/:id/apply')(req, res);
   assert.deepEqual(received, { userId: 17, recommendationId: 9, operationId: 'calibration-op-1' });
-  assert.equal(res.body.effectiveLocalDate, '2026-08-01');
+  assert.equal(res.statusCode, 409);
+  assert.deepEqual(res.body, { message: 'Recommendations retired' });
 });
 
 test('cancel route forwards the scheduled recommendation and operation identifiers', async () => {

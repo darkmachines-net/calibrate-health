@@ -1,4 +1,4 @@
-/** @file Food search, quick entry, serving selection, and direct or queued logging in an adaptive sheet. */
+/** @file Search, portion selection and queued or direct food logging with shared query refresh. */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Linking, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -61,7 +61,6 @@ type AddFoodSheetProps = {
     initialMeal?: MealPeriod | null;
     returnTo?: AddFoodReturnTo;
     onClose: () => void;
-    onLogged?: () => void;
 };
 
 type AddFoodMode = 'quick' | 'search';
@@ -140,14 +139,13 @@ function appendSection(rows: FoodBrowseRow[], title: string, items: FoodBrowseRo
     rows.push({ kind: 'header', key: `header:${title}`, title }, ...items);
 }
 
-/** Coordinates a virtualized search workspace and content-sized editors for idempotent food logging. */
+/** Coordinates a virtualized search workspace and content-sized editors for idempotent logging, refreshing tracked data after each save. */
 export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
     visible,
     date,
     initialMeal,
     returnTo = 'today',
-    onClose,
-    onLogged
+    onClose
 }) => {
     const theme = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
@@ -288,7 +286,6 @@ export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
 
     async function confirmLogged(closeAfterLogging: boolean) {
         triggerHapticFeedback(user?.haptics_enabled, 'success');
-        onLogged?.();
         if (closeAfterLogging) onClose();
         await invalidateLogQueries();
     }

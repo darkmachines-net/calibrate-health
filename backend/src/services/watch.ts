@@ -1,4 +1,4 @@
-/** @file Restricted watch snapshots and idempotent calorie/weight actions bound to account-local dates. */
+/** @file Account-local Watch snapshots and revision-checked writes using stored food-day status and origin. */
 
 import crypto from 'node:crypto';
 import { Prisma, type FoodLog } from '@prisma/client';
@@ -88,21 +88,20 @@ const metricRevision = (metric: { id: number; date: Date; weight_grams: number; 
     body_fat_percent: metric.body_fat_percent ?? null
   });
 
+/** Hash the same persisted fields for snapshots, writes and stale-write conflicts. */
 const foodDayRevision = (day: {
   id: number;
   local_date: Date;
-  status?: string;
-  origin?: string;
-  is_complete?: boolean;
+  status: string;
+  origin: string;
   completed_at: Date | null;
   updated_at: Date;
 }): string => {
-  const status = day.status ?? (day.is_complete ? 'COMPLETE' : 'OPEN');
   return entityRevision('food_log_day', {
     id: day.id,
     local_date: day.local_date.toISOString().slice(0, 10),
-    status,
-    origin: day.origin ?? 'USER',
+    status: day.status,
+    origin: day.origin,
     completed_at: day.completed_at?.toISOString() ?? null,
     updated_at: day.updated_at.toISOString()
   });
@@ -328,7 +327,7 @@ async function createFoodLog(options: {
   return { status: 200, body: { type: 'food.create', food_log: serializeWatchFoodLog(log) } };
 }
 
-/** Apply a session-attributed Watch action through the account idempotency transaction and revision checks. */
+/** Apply a session-attributed action idempotently, returning current stored state on a revision conflict. */
 export async function executeWatchMutation(options: {
   userId: number;
   mobileAuthSessionId: number;
@@ -434,10 +433,10 @@ export async function executeWatchMutation(options: {
             retryable: false,
             current: existingDay ? {
               date: mutation.payload.local_date,
-              status: existingDay.status ?? ('is_complete' in existingDay && existingDay.is_complete ? 'COMPLETE' : 'OPEN'),
-              source: existingDay.origin ?? 'USER',
-              is_representative: (existingDay.status ?? ('is_complete' in existingDay && existingDay.is_complete ? 'COMPLETE' : 'OPEN')) === 'COMPLETE',
-              is_complete: (existingDay.status ?? ('is_complete' in existingDay && existingDay.is_complete ? 'COMPLETE' : 'OPEN')) === 'COMPLETE',
+              status: existingDay.status,
+              source: existingDay.origin,
+              is_representative: existingDay.status === 'COMPLETE',
+              is_complete: existingDay.status === 'COMPLETE',
               completed_at: existingDay.completed_at,
               revision: currentRevision
             } : null
@@ -457,10 +456,10 @@ export async function executeWatchMutation(options: {
         type: 'food_day.set_complete',
         food_day: {
           date: mutation.payload.local_date,
-          status: day.status ?? status,
-          source: day.origin ?? 'USER',
-          is_representative: (day.status ?? status) === 'COMPLETE',
-          is_complete: (day.status ?? status) === 'COMPLETE',
+          status: day.status,
+          source: day.origin,
+          is_representative: day.status === 'COMPLETE',
+          is_complete: day.status === 'COMPLETE',
           completed_at: day.completed_at,
           revision: foodDayRevision(day),
           calorie_comparison: await readFoodDayComparison(tx, day)
@@ -575,7 +574,7 @@ type WatchSnapshotOptions = {
   now?: Date;
 };
 
-/** Read a consistent authoritative Watch snapshot, retrying the whole transaction on bounded serialization conflicts. */
+/** Read a consistent snapshot, inferring pauses only for missing days and retrying bounded serialization conflicts. */
 export async function buildWatchSnapshot(options: WatchSnapshotOptions) {
   // Concurrent authoritative reads also update the account guard; retry the whole consistent read.
   const maxAttempts = 3;
@@ -677,9 +676,7 @@ async function readWatchSnapshot(options: WatchSnapshotOptions) {
       draft: { meal_period: defaultMealPeriod, my_food_id: item.id, servings_consumed: 1 }
     }));
     const pinnedIds = new Set(pinned.map((item) => item.id));
-    const effectiveFoodDayStatus = foodDay
-      ? (foodDay.status ?? ('is_complete' in foodDay && foodDay.is_complete ? 'COMPLETE' : 'OPEN'))
-      : (activePause ? 'PAUSED' : 'OPEN');
+    const effectiveFoodDayStatus = foodDay?.status ?? (activePause ? 'PAUSED' : 'OPEN');
     const effectiveFoodDaySource = foodDay?.origin ?? (activePause ? 'PAUSE' : null);
     const quickAddCandidates = [
       ...pinnedDrafts,

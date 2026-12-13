@@ -66,8 +66,8 @@ or target decisions. [Weekly reports](weeklyReports/README.md) persist optional 
 analysis separately from the read path.
 
 [calibration.ts](calibration.ts) only supports older clients reading or undoing previously
-accepted future revisions. New recommendation applications are rejected; no production
-request calls the retired calibration evaluator. Existing approved corrections continue
+accepted future revisions. New applications return HTTP 409 after request validation.
+Existing approved corrections continue
 to preserve the configured deficit and profile-estimated TDEE.
 
 ## Replay, snapshots, and reminders

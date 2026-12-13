@@ -45,7 +45,7 @@
           "scriptCommand": "npm --prefix mobile test",
           "paths": [
             "mobile/src/auth/apiClientAuth.test.ts",
-            "mobile/src/auth/serverSwitch.test.ts",
+            "mobile/src/auth/storage.test.ts",
             "mobile/src/wear/pairing.test.ts",
             "mobile/src/wear/accountCleanup.test.ts"
           ],
@@ -208,7 +208,8 @@
             "backend/test/weight-trend.test.js",
             "backend/test/weight-trend-benchmark.test.js",
             "backend/test/materialized-weight-trend.test.js",
-            "backend/test/calibration-evaluator.test.js",
+            "backend/test/plan-check.test.js",
+            "backend/test/routes-plan-check.test.js",
             "backend/test/calibration-service.test.js",
             "backend/test/weight-trend-migration.test.js",
             "backend/test/activity-utils.test.js"

@@ -74,5 +74,6 @@ retained so food, weight and profile mutations invalidate the new summary consis
 
 Run the PlanCheckCard and PlanCheckSummary component tests, Progress browser layout and
 expansion tests, and the UX visual/accessibility gates. `npm run dev:calibration-lab`
-previews the current descriptive component against synthetic histories; legacy evaluator
-output is retained below it solely as historical diagnostics.
+previews the shared summary calculation and card with synthetic tracking histories.
+Edit daily totals and readings in the browser. A null calorie total represents no
+entries. The preview keeps edits local and never changes an account.

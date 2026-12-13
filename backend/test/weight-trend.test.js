@@ -1,4 +1,4 @@
-/** @file Regression coverage for weight trend: computeWeightTrend: keeps a stable trend for mostly flat weight series. */
+/** @file Trend filtering, segment evidence and weekly rate classification across observation histories. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,8 +8,7 @@ const {
   WEIGHT_TREND_SEGMENT_RESET_DAYS,
   classifyWeightTrendEvidence,
   classifyWeightTrendRate,
-  computeWeightTrend,
-  hasSufficientWeightTrendEvidence
+  computeWeightTrend
 } = require('../../shared/weightTrend.ts');
 
 const LB_TO_KG = 0.45359237;
@@ -359,7 +358,6 @@ test('computeWeightTrend: limits as-of results and derives evidence from the lat
   assert.equal(result.evidence.latestSegmentPointCount, 10);
   assert.equal(result.evidence.latestSegmentSpanDays, 9);
   assert.equal(result.evidence.status, 'sufficient');
-  assert.equal(hasSufficientWeightTrendEvidence(result.evidence), true);
 });
 
 test('classifyWeightTrendEvidence: uses raw point count and elapsed span boundaries', () => {

@@ -1,4 +1,4 @@
-/** @file Authenticated calibration assessment, recommendation acceptance, and scheduled-change cancellation endpoints. */
+/** @file Authenticated legacy status and cancellation routes. New applications are rejected without changing the plan. */
 
 import express from 'express';
 import { parsePositiveInteger } from '../utils/requestParsing';

@@ -1,4 +1,4 @@
-/** @file Profile and deletion forms with exact destructive confirmation and password/native provider reauthentication. */
+/** @file Account profile editing and deletion with password or provider reauthentication. */
 
 import { StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -55,7 +55,7 @@ export type ProfileEditorContentProps = {
     onSave: () => void;
 };
 
-/** Shared profile form kept separate from the routed screen's data and navigation state. */
+/** Edit timezone, identity and measurements in the account units supplied by the routed screen. */
 export function ProfileEditorContent({
     timezone,
     onTimezoneChange,
@@ -103,7 +103,6 @@ export function ProfileEditorContent({
                 onHeightFeetChange={onHeightFeetChange}
                 heightInches={heightInches}
                 onHeightInchesChange={onHeightInchesChange}
-                heightLayout="row"
             />
             <AppText variant="muted">Current calorie target: {formatCalories(calorieTarget)}</AppText>
             {validationError && (

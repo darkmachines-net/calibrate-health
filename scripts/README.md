@@ -89,6 +89,11 @@ owns the device protocol. Device evidence does not authorize publication.
 
 ## Diagnostics and validation
 
+Run `npm run dev:calibration-lab` for the local [Plan check preview](../mobile/src/progress/README.md).
+With the lab running, set `CALIBRATE_CAPTURE_SCREENSHOTS=1` and run
+`npm run capture:calibration-lab` to update the ignored local previews.
+`npm run release:check:container` runs the backup rehearsal and metadata and acceptance checks.
+
 `node --test scripts/ci-workflow.test.mjs` verifies the three required PR checks and
 Build-to-Tests artifact reuse. The [workflow guide](../.github/workflows/README.md#pull-request-checks)
 owns hosted check names and optional diagnostics; `ci:local` also runs broader local integration checks.

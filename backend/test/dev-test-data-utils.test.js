@@ -1,8 +1,8 @@
-/** @file Regression coverage for dev test data utils: devTestDataUtils: seed history is long enough for calibration recommendations. */
+/** @file Validate seeded meal and weight histories against the current Plan check and local-day rules. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluateCalibration } = require('../../shared/calibration');
+const { summarizeTracking } = require('../src/services/planCheckSummary');
 
 const {
   addUtcDays,
@@ -15,56 +15,30 @@ const {
   getSeedWeightGramsForDayIndex
 } = require('../src/services/devTestDataUtils');
 
-test('devTestDataUtils: seed history is long enough for calibration recommendations', () => {
-  assert.equal(DEV_SEED_FOOD_HISTORY_DAYS, 28);
-});
-
-test('devTestDataUtils: seeded history produces a meaningful calibration result', () => {
+test('seed history covers every Plan check window and excludes today from food averages', () => {
   const now = new Date('2026-08-01T19:00:00Z');
   const foodDates = getPastDateRangeDates('America/Los_Angeles', DEV_SEED_FOOD_HISTORY_DAYS, now);
   const metricDates = getPastDateRangeDates('America/Los_Angeles', 120, now);
-  const foodDays = foodDates.map((day, dayIndex) => {
-    const logs = buildMealLogsForDay(1, day, dayIndex);
-    return {
-      date: day.toISOString().slice(0, 10),
-      calories: logs.reduce((sum, log) => sum + log.calories, 0),
-      entryCount: logs.length,
-      mealPeriodCount: new Set(logs.map((log) => log.meal_period)).size,
-      isComplete: true
-    };
-  });
-  const weightPoints = metricDates.slice(-DEV_SEED_FOOD_HISTORY_DAYS).map((day, recentIndex) => {
-    const dayIndex = metricDates.length - DEV_SEED_FOOD_HISTORY_DAYS + recentIndex;
-    const weightKg = getSeedWeightGramsForDayIndex(dayIndex, 82000) / 1000;
-    return {
-      date: day.toISOString().slice(0, 10),
-      weightKg
-    };
-  });
-
-  const result = evaluateCalibration({
-    asOfDate: foodDates.at(-1).toISOString().slice(0, 10),
+  const result = summarizeTracking({
+    localDate: metricDates.at(-1),
+    trackingSince: metricDates[0],
     weightUnit: 'KG',
-    ageYears: 36,
-    bmrKcal: 1750,
-    profileTdeeKcal: 2700,
-    configuredDailyDeficitKcal: 500,
-    currentTargetAdjustmentKcal: 0,
-    foodDays,
-    weightPoints
+    weights: metricDates.map((date, index) => ({
+      date, weight_grams: getSeedWeightGramsForDayIndex(index, 82000)
+    })),
+    food: foodDates.flatMap((day, index) => buildMealLogsForDay(1, day, index)),
+    days: buildCompletedFoodLogDays(1, foodDates, now)
   });
 
-  assert.notEqual(result.status, 'not_ready');
-  assert.notEqual(result.status, 'learning');
-  assert.equal(result.status, 'recommendation');
-  assert.ok(result.selectedWindowDays >= 14);
-  assert.equal(result.dataQuality.observationDays, result.selectedWindowDays);
-  assert.equal(result.dataQuality.confidentDays, result.selectedWindowDays);
-  assert.equal(result.dataQuality.weightSpanDays, result.selectedWindowDays - 1);
-  assert.ok(result.estimates.averageIntakeKcal.midpoint >= 2050);
-  assert.ok(result.estimates.averageIntakeKcal.midpoint <= 2200);
-  assert.ok(Math.abs(result.estimates.observedWeeklyWeightChangeKg.midpoint) < Math.abs(result.estimates.configuredWeeklyWeightChangeKg));
-  assert.equal(result.recommendation.adjustmentStepKcal, -150);
+  assert.deepEqual(result.windows.map(window => window.days), [7, 14, 28]);
+  for (const window of result.windows) {
+    const expectedDays = Math.min(window.days, DEV_SEED_FOOD_HISTORY_DAYS - 1);
+    assert.equal(window.loggedFoodDays, expectedDays);
+    assert.equal(window.completeFoodDays, expectedDays);
+    assert.ok(window.averageLoggedCalories > 0);
+    assert.equal(window.weighIns, window.days + 1);
+    assert.ok(Number.isFinite(window.weeklyWeightChangeKg));
+  }
 });
 
 test('devTestDataUtils: addUtcDays adds days using UTC math without mutating the input', () => {

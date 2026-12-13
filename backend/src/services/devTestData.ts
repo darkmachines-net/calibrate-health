@@ -1,4 +1,4 @@
-/** @file Deterministic local test-account histories and scenario seeding for development and browser validation. */
+/** @file Seed the local test account with deterministic food and weight histories for development and browser tests. */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -214,14 +214,14 @@ const markTestUserOnboardingComplete = async (userId: number, completedAt: Date)
   });
 };
 
-/** Create deterministic daily food logs for the calibration window. */
+/** Create deterministic daily food logs for the recent tracking window. */
 const createFoodLogs = async (userId: number, days: Date[]): Promise<void> => {
   await prisma.foodLog.createMany({
     data: days.flatMap((day, dayIndex) => buildMealLogsForDay(userId, day, dayIndex))
   });
 };
 
-/** Mark all seeded food history as representative for immediate calibration. */
+/** Mark all seeded food history complete for Plan check coverage. */
 const createCompletedFoodLogDays = async (userId: number, days: Date[]): Promise<void> => {
   await prisma.foodLogDay.createMany({
     data: buildCompletedFoodLogDays(userId, days, new Date())

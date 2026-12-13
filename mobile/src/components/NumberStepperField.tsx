@@ -1,4 +1,4 @@
-/** @file Numeric input with increment buttons for free-form amounts and fields that use a fixed set of values. */
+/** @file Labeled numeric text entry with continuous or discrete increment controls. */
 
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -21,13 +21,12 @@ type NumberStepperFieldProps = {
     helperText?: string;
     externalError?: ExternalFieldError;
     controlRef?: React.RefObject<FocusableFormControl | null>;
-    placeholder?: string;
     editable?: boolean;
     containerStyle?: StyleProp<ViewStyle>;
 };
 
 /**
- * Step by a delta by default. With ascending stepValues, each button selects the next listed value in its direction.
+ * Report edits through onChangeText and step by a delta by default. With ascending stepValues, each button selects the next listed value in its direction.
  */
 export const NumberStepperField: React.FC<NumberStepperFieldProps> = ({
     label,
@@ -41,7 +40,6 @@ export const NumberStepperField: React.FC<NumberStepperFieldProps> = ({
     helperText,
     externalError,
     controlRef,
-    placeholder,
     editable = true,
     containerStyle
 }) => {
@@ -81,7 +79,6 @@ export const NumberStepperField: React.FC<NumberStepperFieldProps> = ({
                     hideLabel
                     value={value}
                     onChangeText={(nextValue) => onChangeText(normalizeDecimalInput(nextValue))}
-                    placeholder={placeholder}
                     keyboardType="decimal-pad"
                     returnKeyType={'done'}
                     selectTextOnFocus

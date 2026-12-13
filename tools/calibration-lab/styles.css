@@ -1,4 +1,4 @@
-/* Layout and presentation for the calibration lab controls and embedded product preview. */
+/* Layout and presentation for the Plan check lab controls and embedded product preview. */
 :root {
   color: #17211d;
   background: #eef3ef;
@@ -21,7 +21,6 @@ p { margin-top: 8px; color: #506159; line-height: 1.5; max-width: 760px; }
 .scenario-description { min-height: 38px; color: #65766d; font-size: 12px; font-weight: 500; line-height: 1.45; }
 select, button { border: 1px solid #b7c7be; border-radius: 10px; background: white; color: #17211d; min-height: 44px; padding: 0 14px; }
 button { background: #18764f; border-color: #18764f; color: white; cursor: pointer; font-weight: 750; }
-button:disabled { cursor: wait; opacity: 0.65; }
 .preview-panel, .panel { border: 1px solid #c9d5ce; border-radius: 18px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 12px 30px rgba(29, 56, 43, 0.07); }
 .preview-panel { padding: 24px; }
 .preview-heading { display: flex; align-items: start; justify-content: space-between; gap: 24px; margin-bottom: 20px; }

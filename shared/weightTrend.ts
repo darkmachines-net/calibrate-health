@@ -1,4 +1,4 @@
-/** @file Deterministic weight-trend filtering, uncertainty propagation, freshness, and display evidence policy. */
+/** @file Deterministic weight-trend filtering, uncertainty propagation and segment evidence grading. */
 
 import { WEIGHT_TREND_PARAMETER_MANIFEST } from './weightTrendParameters';
 
@@ -35,8 +35,8 @@ export type WeightTrendOptions = {
     /** Ignore observations after this instant, allowing reproducible historical/as-of evaluation. */
     asOfDate?: Date;
     /**
-     * Exact calendar bounds for calibration's average-pace estimand.
-     * Omit this outside calibration; the result then exposes no window-average estimate.
+     * Optional window-average estimate used by tuning and performance checks.
+     * Public pace uses the latest velocity, independent of this window.
      */
     calibrationWindow?: {
         startDate: Date;
@@ -304,11 +304,6 @@ export function classifyWeightTrendEvidence(
         return 'limited';
     }
     return 'sufficient';
-}
-
-/** Expose the shared sufficient-evidence decision without reimplementing its thresholds in callers. */
-export function hasSufficientWeightTrendEvidence(evidence: WeightTrendEvidence): boolean {
-    return evidence.status === 'sufficient';
 }
 
 /** Classify pace only after sufficient evidence, using the full weekly interval for direction or steady/uncertain status. */

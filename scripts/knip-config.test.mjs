@@ -1,4 +1,4 @@
-/** @file Guards the generated API contract entry, Knip package boundaries, dynamic release entrypoints and ordering after TypeScript validation in the consolidated Build check. */
+/** @file Guard workspace boundaries, dynamic entry points and the Build check ordering for dead-code analysis. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,20 +28,20 @@ test('Knip models every package boundary in the repository', () => {
   }
 });
 
-test('dynamic workflow, plugin, scenario, and Playwright entry points stay discoverable', () => {
+test('dynamic workflow, plugin, lab and Playwright entry points stay discoverable', () => {
   const rootConfig = knipConfig.workspaces['.'];
   assert.equal(rootConfig['github-actions'], true);
   assert.deepEqual(rootConfig.playwright.config, ['playwright.expo-web.config.ts', 'playwright.ux.config.ts']);
   assert.ok(rootConfig.entry.includes('.codex/local-environment.setup.mjs'));
   assert.ok(rootConfig.entry.includes('scripts/reset-test-user-onboarding.mjs'));
   assert.ok(rootConfig.entry.includes('scripts/release-hooks.mjs'));
+  assert.ok(rootConfig.entry.includes('tools/calibration-lab/main.tsx'));
   assert.deepEqual(knipConfig.workspaces.mobile.entry, [
     'plugins/withHealthConnect.js',
     'plugins/withPinnedGradleWrapper.js',
     'plugins/withSharedAndroidSigning.js',
     'fingerprint.config.js',
   ]);
-  assert.deepEqual(knipConfig.workspaces.shared.entry, ['calibrationScenarios.ts']);
 });
 
 test('Knip keeps blocking rules and generated/config boundaries explicit', () => {

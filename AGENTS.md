@@ -32,8 +32,9 @@ Calorie math:
 - BMR uses Mifflin-St Jeor.
 - TDEE is `BMR * activityMultiplier`.
 - Baseline daily target is `TDEE - daily_deficit`.
-- A user-approved calibration revision may add a bounded target correction while
-  leaving the configured deficit and profile-estimated TDEE unchanged.
+- Preserve previously approved calorie corrections without changing the configured
+  deficit or profile-estimated TDEE. Plan check is descriptive. New recommendation
+  applications are retired.
 - Projection uses a constant rate of `3500 kcal/lb` or `7700 kcal/kg`.
 - "Calories out" remains the profile-estimated TDEE. Weight and intake trends
   may support a bounded calorie-target correction, but must not replace or be
@@ -89,6 +90,7 @@ Primary workflows:
 - Windows Android build setup: `npm run native:setup` (add `-- --check` for a read-only prerequisite check)
 - Prepare the worktree stack: `npm run dev:setup`
 - Local dev server: `npm run dev`
+- Synthetic Plan check preview: `npm run dev:calibration-lab`
 - Native Expo dev-client bundler: `npm run dev:native` (`dev:expo` remains an alias, with the Compose stack
   running separately)
 - Hosted development preview: `npm run preview -- --platform android` (publishes the working copy; iOS is also supported).

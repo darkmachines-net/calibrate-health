@@ -1,20 +1,8 @@
-/** @file health connect: Render Health Connect consent and data-access controls as a navigable settings page. */
+/** @file Show Health Connect permissions on supported devices and availability guidance elsewhere. */
 
-/**
- * Defines the Health Connect settings Expo Router screen.
- */
 import { HealthConnectCard } from '../../../src/components/HealthConnectCard';
-/**
- * Defines the Health Connect settings Expo Router screen.
- */
 import { AppText } from '../../../src/components/AppText';
-/**
- * Defines the Health Connect settings Expo Router screen.
- */
 import { TabScreen } from '../../../src/components/TabScreen';
-/**
- * Defines the Health Connect settings Expo Router screen.
- */
 import { supportsAndroidIntegrations } from '../../../src/platform/nativePlatform';
 
 /** Render Health Connect consent and data-access controls as a navigable settings page. */

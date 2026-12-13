@@ -1,4 +1,4 @@
-/** @file dev Test Data Utils: Pure helpers for building deterministic dev seed data. */
+/** @file Deterministic local-day meal and weight histories for seeded tracking and Plan check previews. */
 
 import { FoodLogDayOrigin, FoodLogDayStatus, MealPeriod } from '@prisma/client';
 import { formatDateToLocalDateString, normalizeToUtcDateOnly } from '../utils/date';
@@ -256,7 +256,7 @@ export function buildMealLogsForDay(
   });
 }
 
-/** Build representative completion rows for the seeded calibration history. */
+/** Build representative completion rows for the seeded food history. */
 export function buildCompletedFoodLogDays(userId: number, days: Date[], completedAt: Date) {
   return days.map((day) => ({
     user_id: userId,

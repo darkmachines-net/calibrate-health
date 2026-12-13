@@ -1,4 +1,4 @@
-/** @file Regression coverage for release smoke: production export boots to the signed-out shell at each release viewport. */
+/** @file Check production shell startup and account workflows with unified session fixtures. */
 
 import { PLAN_CHECK_STATUS } from './plan-check.fixture';
 import type { Page, Route } from '@playwright/test';
@@ -117,55 +117,6 @@ const CALORIE_PLAN_OPTIONS_RESPONSE = {
   }),
 };
 
-const CALIBRATION_STATUS_RESPONSE = {
-  generatedAt: '2026-07-18T12:00:00.000Z',
-  inputFingerprint: null,
-  evaluation: {
-    modelVersion: 2,
-    asOfDate: '2026-07-18',
-    weightUnit: 'KG',
-    status: 'not_ready',
-    headline: 'See how your calorie plan is working',
-    summary: 'Keep logging food and weight to build your first pace check.',
-    nextStep: 'Keep following your current plan and log consistently.',
-    historyProgress: {
-      stage: 'pace_check',
-      observedDays: 6,
-      requiredDays: 7,
-      completeFoodDays: 6,
-      requiredCompleteFoodDays: 7,
-      weightSpanDays: 6,
-      requiredWeightSpanDays: 7,
-      weightPoints: 6,
-      requiredWeightPoints: 2,
-      restartedAfterPause: false,
-    },
-    selectedWindowDays: null,
-    dataQuality: {
-      observationDays: 6,
-      completeDays: 6,
-      confidentDays: 6,
-      suspiciousDays: 0,
-      incompleteDays: 0,
-      missingDays: 0,
-      weightPoints: 6,
-      weightSpanDays: 6,
-    },
-    missingCriteria: ['Build at least 7 days of food and weight history.'],
-    assumptions: [],
-    estimates: {
-      averageIntakeKcal: null,
-      observedWeeklyWeightChangeKg: null,
-      targetAdjustmentKcal: null,
-      configuredWeeklyWeightChangeKg: -0.455,
-    },
-    recommendation: null,
-    activityContext: null,
-  },
-  recommendation: null,
-  scheduledChange: null,
-};
-
 type StubMetricEntry = { id: number; date: string; weight: number };
 type StubTrendMetricEntry = (typeof TREND_METRICS)[number];
 
@@ -221,7 +172,6 @@ async function stubAuthenticatedApi(page: Page, options: AuthenticatedApiOptions
       });
     }
     if (pathname === '/auth/sessions') return fulfillJson(route, { sessions: [] });
-    if (pathname === '/auth/mobile/sessions') return fulfillJson(route, { sessions: [] });
     if (pathname === '/api/v1/user/profile') {
       return fulfillJson(route, options.profileResponse ?? PROFILE_RESPONSE);
     }
@@ -300,13 +250,6 @@ async function stubAuthenticatedApi(page: Page, options: AuthenticatedApiOptions
       return fulfillJson(route, { tracking_start_date: '2026-01-01' });
     }
     if (pathname === '/api/v1/plan-check') return fulfillJson(route, PLAN_CHECK_STATUS);
-    if (pathname === '/api/v1/calibration/status') {
-      return fulfillJson(route, {
-        ...CALIBRATION_STATUS_RESPONSE,
-        planStatus: 'available',
-        planReasonCode: null,
-      });
-    }
     if (pathname === '/api/v1/activity/days') {
       const localDate = url.searchParams.get('start') ?? '2026-07-18';
       return fulfillJson(route, {
@@ -471,7 +414,12 @@ test('authenticated shell renders real dashboard data and navigates release surf
   await expect(page.getByRole('button', { name: 'Collapse Breakfast', exact: true })).toBeVisible();
   await expect(page.getByRole('main').getByText('Greek yogurt and berries', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  await page.getByRole('button', { name: 'Back to Today', exact: true }).click();
+  const backToToday = page.getByRole('button', { name: 'Back to Today', exact: true });
+  await expect(backToToday).toBeFocused();
+  await backToToday.click();
+  // Both screens use /today. Wait for the transition to finish restoring focus before sending Enter.
+  await expect(page.getByTestId('expanded-food')).toHaveCount(0);
+  await expect(foodLogSummary).toBeVisible();
 
   await page.getByRole('tab', { name: /Today$/ }).click();
   await expect(page).toHaveURL(/\/today$/);
