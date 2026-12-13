@@ -22,7 +22,7 @@ function fixture(timezone = 'America/Los_Angeles') {
     bodyMetric: { findFirst: async () => ({ ...weight }) },
     caloriePlanRevision: { findFirst: async () => ({ ...revision }), findMany: async () => [] },
     foodLogDay: { update: async ({ data }) => Object.assign(day, data) },
-    foodLog: { findMany: async () => [{ calories }] }
+    foodLog: { aggregate: async () => ({ _sum: { calories }, _min: { calories } }) }
   };
   return { db, day, user, goal, revision, weight, intake: value => { calories = value; } };
 }

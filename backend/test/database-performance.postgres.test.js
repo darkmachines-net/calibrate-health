@@ -1,0 +1,78 @@
+/** @file Opt-in query budgets against synthetic data in an isolated, migrated Postgres schema. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
+
+test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, timeout: 120000 }, async t => {
+  const { databaseUrlForSchema, migrateDeploy } = await import('../../scripts/postgres-populated-upgrade-smoke.mjs');
+  const schema = 'calibrate_upgrade_smoke_perf_' + randomBytes(6).toString('hex');
+  const admin = new (require('pg').Client)({ connectionString: process.env.PERFORMANCE_DATABASE_URL });
+  await admin.connect();
+  let disconnect;
+  try {
+    await admin.query('CREATE SCHEMA "' + schema + '"');
+    process.env.DATABASE_URL = databaseUrlForSchema(process.env.PERFORMANCE_DATABASE_URL, schema);
+    process.env.DB_POOL_MAX = '3';
+    migrateDeploy(process.env.DATABASE_URL, path.resolve('prisma/schema.prisma'));
+    const { default: db, disconnectDatabase, pgPool } = require('../src/config/database');
+    disconnect = disconnectDatabase;
+    let sample;
+    // Count actual adapter statements and result rows, without retaining SQL or parameters.
+    pgPool.on('connect', client => {
+      const query = client.query.bind(client);
+      client.query = (...args) => {
+        const current = sample;
+        if (!current) return query(...args);
+        current.statements++;
+        const sql = args[0].text ?? args[0];
+        if (/^BEGIN/i.test(sql)) current.begin = performance.now();
+        const record = response => {
+          current.rows += response?.rows?.length ?? 0;
+          if (/^COMMIT/i.test(sql)) current.transactionMs += performance.now() - current.begin;
+        };
+        const callback = args.at(-1);
+        if (typeof callback === 'function') {
+          args[args.length - 1] = (error, response) => {
+            record(response);
+            callback(error, response);
+          };
+          return query(...args);
+        }
+        const result = query(...args);
+        result?.then(record, () => {});
+        return result;
+      };
+    });
+    async function measure(name, run, budget) {
+      const start = performance.now();
+      sample = { statements: 0, rows: 0, transactionMs: 0 };
+      const value = await run();
+      const { statements, rows, transactionMs } = sample;
+      sample = undefined;
+      t.diagnostic(JSON.stringify({ name, statements, rows, transactionMs, elapsedMs: performance.now() - start }));
+      assert.ok(statements > 0 && statements <= budget, name + ' statements: ' + statements);
+      return { value, rows };
+    }
+    const user = await db.user.create({ data: {
+      email: 'perf@synthetic.invalid', password_hash: 'synthetic', timezone: 'UTC', created_at: new Date('2020-01-01Z')
+    } });
+    const { getEffectiveFoodDay, getEffectiveFoodDayRange } = require('../src/services/foodTracking');
+    const at = day => new Date(Date.UTC(2026, 5, day));
+    await measure('empty day', () => getEffectiveFoodDay(user.id, at(1), at(31)), 4);
+    await db.foodLog.createMany({ data: Array.from({ length: 300 }, (_, i) => ({
+      user_id: user.id, name: 'sample', local_date: at(i % 30 + 1), meal_period: 'LUNCH', calories: 100
+    })) });
+    const month = await measure('calendar', () => getEffectiveFoodDayRange(user.id, at(1), at(30), at(31)), 5);
+    assert.equal(month.value.length, 30);
+    assert.equal(month.rows, 31);
+  } finally {
+    try {
+      await disconnect?.();
+    } finally {
+      await admin.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
+      await admin.end();
+    }
+  }
+});

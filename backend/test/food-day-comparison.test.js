@@ -11,6 +11,10 @@ function fixture() {
   const user = { id: 7, created_at: new Date('2025-01-01Z'), timezone: 'America/Los_Angeles', date_of_birth: new Date('1990-01-01Z'), sex: 'MALE', height_mm: 1800, activity_level: 'MODERATE', weight_unit: 'KG', height_unit: 'CM' };
   const goal = { id: 1, user_id: 7, start_weight_grams: 90000, target_weight_grams: 80000, daily_deficit: 500, calorie_plan_review_status: 'CLEAR', created_at: now };
   let logs = [];
+  const aggregate = async () => ({
+    _sum: { calories: logs.reduce((sum, log) => sum + log.calories, 0) },
+    _min: { calories: logs.length ? Math.min(...logs.map(log => log.calories)) : null }
+  });
   const db = {
     $executeRaw: async () => 1,
     dailyCaloriePlan: require('./helpers/dailyCaloriePlanStore')(),
@@ -19,7 +23,7 @@ function fixture() {
     bodyMetric: { findFirst: async () => ({ weight_grams: 90000 }) },
     caloriePlanRevision: { findFirst: async () => null, findMany: async () => [] },
     foodLogDay: { findUnique: async () => day, findFirst: async () => day, findMany: async () => [day], update: async ({data}) => Object.assign(day, data) },
-    foodLog: { findFirst: async () => null, findMany: async () => logs },
+    foodLog: { findFirst: async () => null, aggregate, groupBy: async () => logs.length ? [{ local_date: day.local_date, ...await aggregate() }] : [] },
     foodTrackingPause: { findFirst: async () => null, findMany: async () => [] }
   };
   return { db, day, user, goal, setLogs: value => { logs = value; } };
@@ -126,11 +130,12 @@ test('single-day reads match calendar history without rebuilding the current pla
   const savedTarget = day.comparison_target_kcal;
   goal.daily_deficit = -500;
   db.goal.findFirst = async () => { throw new Error('Historical reads must not evaluate current goals'); };
-  for (const calories of [[], [1000, 800], [2600], [-1], [Number.MAX_SAFE_INTEGER, 1]]) {
+  for (const calories of [[], [1000, 800], [2600], [-1], [-1, 500], [Number.MAX_SAFE_INTEGER, 1]]) {
     setLogs(calories.map(value => ({local_date: day.local_date, calories: value})));
     const single = await getEffectiveFoodDay(7, day.local_date, now, db);
     const range = (await getEffectiveFoodDayRange(7, day.local_date, day.local_date, now, db))[0];
     assert.deepEqual(single.calorie_comparison, range.calorie_comparison);
+    if (calories.some(value => value < 0)) assert.equal(single.calorie_comparison, null);
     if (single.calorie_comparison) assert.equal(single.calorie_comparison.target_kcal, savedTarget);
   }
   day.status = 'OPEN';
@@ -140,7 +145,7 @@ test('single-day reads match calendar history without rebuilding the current pla
 test('single-day reads leave legacy, partial and invalid snapshots unavailable', async () => {
   const {db, day} = fixture();
   const saved = {comparison_target_kcal: 2000, comparison_maintenance_kcal: 2500, comparison_captured_at: now};
-  db.foodLog.findMany = async () => { throw new Error('No intake read needed without a valid snapshot'); };
+  db.foodLog.aggregate = async () => { throw new Error('No intake read needed without a valid snapshot'); };
   for (const invalid of [
     {comparison_target_kcal: null, comparison_maintenance_kcal: null, comparison_captured_at: null},
     {...saved, comparison_target_kcal: undefined}, {...saved, comparison_maintenance_kcal: null},
