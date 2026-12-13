@@ -1,4 +1,4 @@
-/** @file Verify phone and Wear plan lifecycles, report export and deletion against disposable Postgres data. */
+/** @file Verify phone and Wear plan lifecycles, report export and version-guarded deletion against disposable Postgres. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -374,7 +374,7 @@ test('daily plan lifecycle through real Postgres and normal phone/Wear handlers'
       assert.equal(exported.daily_calorie_plans.length, 1);
       assert.equal(exported.daily_calorie_plans[0].timezone, user.timezone);
       assert.equal(exported.daily_calorie_plans[0].inputs.profile.height_mm, 1800);
-      assert.equal(await deleteAccountData(user.id), true);
+      assert.equal(await deleteAccountData(user.id, user.credential_security_version), 'completed');
       assert.equal(await db.weeklyProgressReport.count({ where: { user_id: user.id } }), 0);
       assert.equal(await db.dailyCaloriePlan.count({ where: { user_id: user.id } }), 0);
     });

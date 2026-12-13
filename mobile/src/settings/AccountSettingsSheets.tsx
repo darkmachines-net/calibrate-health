@@ -1,8 +1,11 @@
-/** @file Profile and deletion forms with exact destructive confirmation and password/native provider reauthentication. */
+/** @file Profile and deletion forms with exact destructive confirmation and explicit rejection or unconfirmed outcomes. */
 
 import { StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ActivityLevel, HeightUnit, Sex } from '@calibrate/shared';
+import { ApiError } from '@calibrate/api-client';
+import { DeletionUnconfirmed } from '../account/accountDeletion';
+import { UNKNOWN_DELETION_MESSAGE } from '../account/accountDeletionNotice';
 import { canSubmitAccountDeletion, DELETE_ACCOUNT_CONFIRMATION } from '../account/accountData';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
@@ -152,6 +155,13 @@ type DeleteAccountSheetProps = {
     onConfirm: () => void;
 };
 
+function deletionErrorMessage(error: Error): string {
+    if (error instanceof DeletionUnconfirmed) return UNKNOWN_DELETION_MESSAGE;
+    if (error instanceof ApiError && error.status === 400) return 'Deletion was rejected. Check your password or confirm with the same Google account.';
+    if (error instanceof ApiError && error.status === 409) return 'Deletion was rejected because account access changed. Sign in again.';
+    return getSafeActionErrorMessage(error, 'Unable to delete this account.');
+}
+
 /** Require exact deletion confirmation before password submission or native provider reauthentication; protect dirty input. */
 export function DeleteAccountSheet({
     serverUrl,
@@ -206,7 +216,7 @@ export function DeleteAccountSheet({
             />
             {error && (
                 <AppText accessibilityRole="alert" style={{ color: colors.danger }}>
-                    {getSafeActionErrorMessage(error, 'Unable to delete this account.')}
+                    {deletionErrorMessage(error)}
                 </AppText>
             )}
             <View style={styles.row}>

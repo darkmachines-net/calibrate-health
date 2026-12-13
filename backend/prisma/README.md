@@ -27,6 +27,12 @@ key and expiring worker lease support retry-safe generation; account deletion ca
 to report content and aggregate evidence. Credentials remain environment-only. The
 [report service](../src/services/weeklyReports/README.md) owns generation and export rules.
 
+Migration 0050 retains the 0047 pending timestamp and gives each immutable binding a
+random operation key. Only the key and completion time survive account deletion.
+The partial pending index orders work by least recent attempt, then age. Keep the
+additive schema on image rollback. Drain pending work with the updated worker
+before reverting to a worker that cannot record receipts.
+
 ## Disposable validation
 
 `npm run test:db:upgrade` migrates a random isolated schema, seeds representative

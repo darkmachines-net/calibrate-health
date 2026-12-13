@@ -1,4 +1,4 @@
-/** @file Native password/provider sign-in on the configured backend, session restoration, token rotation and account-scoped cleanup. */
+/** @file Native password/provider sign-in on the configured backend, session restoration, token rotation and scoped deletion recovery. */
 
 import { hasExplicitLogout, beginExplicitLogout, flushExplicitLogout, finishExplicitLogin, queueNativeRevocation } from './logoutIntent';
 import { usePendingLogoutRetry } from './usePendingLogoutRetry';
@@ -29,12 +29,13 @@ import {
     writeStoredTokens
 } from './storage';
 import {
-    clearAccountDeletionCleanupNotice,
+    useAccountDeletionNotice,
     assertAccountDeletionCleanupAcknowledged,
-    readAccountDeletionCleanupNotice,
-    writeAccountDeletionCleanupNotice,
     type AccountDeletionCleanupNotice
 } from '../account/accountDeletionNotice';
+import { restoreDeletionNotice } from '../account/restoreDeletionNotice';
+import { clearHealthConnectAccountData } from '../healthConnect/accountCleanup';
+import { clearWearAccountData } from '../wear/accountCleanup';
 import { DEV_TEST_EMAIL, DEV_TEST_PASSWORD, shouldDevAutoLogin } from './devAutoLogin';
 import { requireRegistrationLegalAcceptance, requiresHostedLegalAcceptance, type RegistrationLegalAcceptance } from './accountAccess';
 import { clearOnboardingDraft } from '../onboarding/draftStorage';
@@ -74,6 +75,7 @@ type AuthContextValue = {
     signInWithProvider: (provider: SocialAuthProvider, signal?: AbortSignal) => Promise<PendingProviderRegistration | null>;
     logout: () => Promise<void>;
     clearLocalSession: () => Promise<void>;
+    isCurrentAccount: (server: string, userId: number) => boolean;
     recheckClientCompatibility: () => Promise<boolean>;
     persistAccountDeletionCleanupNotice: (notice: AccountDeletionCleanupNotice) => Promise<void>;
     acknowledgeAccountDeletionCleanupNotice: () => Promise<void>;
@@ -94,8 +96,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [clientUpgradeRequired, setClientUpgradeRequired] = useState<ClientUpgradeRequirement | null>(null);
     const [clientServerIncompatibility, setClientServerIncompatibility] =
         useState<ClientServerCompatibilityMismatch | null>(null);
-    const [accountDeletionCleanupNotice, setAccountDeletionCleanupNotice] =
-        useState<AccountDeletionCleanupNotice | null>(null);
+    const {
+        accountDeletionCleanupNotice, setAccountDeletionCleanupNotice,
+        persistAccountDeletionCleanupNotice, acknowledgeAccountDeletionCleanupNotice
+    } = useAccountDeletionNotice();
     const accessTokenRef = useRef<string | null>(null);
     const refreshTokenRef = useRef<string | null>(null);
     const serverUrlRef = useRef(serverUrl);
@@ -257,13 +261,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         async function hydrate() {
             try {
-                const [tokens, nextDeviceId, storedCleanupNotice] = await Promise.all([
-                    readStoredTokens(serverUrl),
-                    getOrCreateDeviceId(),
-                    readAccountDeletionCleanupNotice().catch(() => null)
-                ]);
+                const storedCleanupNotice = await restoreDeletionNotice(
+                    serverUrl, () => isMounted, clearSession, clearHealthConnectAccountData, clearWearAccountData
+                );
                 if (!isMounted) return;
-
+                setAccountDeletionCleanupNotice(storedCleanupNotice);
+                const [tokens, nextDeviceId] = await Promise.all([readStoredTokens(serverUrl), getOrCreateDeviceId()]);
+                if (!isMounted) return;
                 setDeviceId(nextDeviceId);
                 if (await hasExplicitLogout(serverUrl)) {
                     await clearSession();
@@ -272,12 +276,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
                 // A late rotated token can require revocation without signing out the current account.
                 void flushExplicitLogout(serverUrl).catch(() => undefined);
-                setAccountDeletionCleanupNotice(storedCleanupNotice);
-                if (storedCleanupNotice) {
+                if (storedCleanupNotice && storedCleanupNotice.outcome !== 'unknown') {
                     setAccessToken(null);
                     setRefreshToken(null);
                     accessTokenRef.current = null;
                     refreshTokenRef.current = null;
+                    // Only confirmed acceptance (including legacy cleanup) invalidates credentials here.
                     await clearStoredTokens().catch(() => undefined);
                     return;
                 }
@@ -353,7 +357,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return () => {
             isMounted = false;
         };
-    }, [clearSession, getDevTestUserAuthPayload, handleClientUpgradeRequired, persistAuthPayload, queryClient, serverUrl]);
+    }, [clearSession, getDevTestUserAuthPayload, handleClientUpgradeRequired, persistAuthPayload, queryClient, serverUrl, setAccountDeletionCleanupNotice]);
 
     const recheckClientCompatibility = useCallback(async (): Promise<boolean> => {
         try {
@@ -559,17 +563,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     }, [clearSession, serverUrl]);
 
-    const persistAccountDeletionCleanupNotice = useCallback(async (notice: AccountDeletionCleanupNotice) => {
-        // Update the mounted auth shell first so guidance remains visible even if durable storage is unavailable.
-        setAccountDeletionCleanupNotice(notice);
-        await writeAccountDeletionCleanupNotice(notice);
-    }, []);
-
-    const acknowledgeAccountDeletionCleanupNotice = useCallback(async () => {
-        await clearAccountDeletionCleanupNotice();
-        setAccountDeletionCleanupNotice(null);
-    }, []);
-
     useEffect(() => {
         if (!user || !serverUrl) return;
         return queryClient.getQueryCache().subscribe((event) => {
@@ -601,6 +594,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             signInWithProvider,
             logout,
             clearLocalSession: clearSession,
+            isCurrentAccount: (server, userId) => accountScopeRef.current?.serverUrl === server && accountScopeRef.current.userId === userId,
             recheckClientCompatibility,
             persistAccountDeletionCleanupNotice,
             acknowledgeAccountDeletionCleanupNotice

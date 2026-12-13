@@ -1,10 +1,10 @@
-/** @file Browser/password and native Firebase provider authentication, credential recovery, sessions, and watch pairing. */
+/** @file Browser and native authentication, registration rollback, credential recovery, sessions and watch pairing. */
 
 import { verifyAccountPassword } from '../services/accountCredentials';
 import { firebaseAuthority } from '../services/firebaseAuthority';
 import { enabledSocialProviders, parseSocialCredential, SocialAuthRejected } from '../services/socialAuth';
 import { usesFirebaseAuthentication } from '../config/credentialProvider';
-import { deleteAccountData } from '../services/accountLifecycle';
+import { rollbackRegistration } from '../services/accountLifecycle';
 import express from 'express';
 import { BrowserLoginRejected } from '../utils/browserLoginCredentials';
 import passport from 'passport';
@@ -165,7 +165,7 @@ router.post('/register', async (req, res) => {
         if (verificationRequired) {
             const delivered = await sendEmailVerification(newUser.id);
             if (!delivered) {
-                await deleteAccountData(newUser.id);
+                await rollbackRegistration(newUser.id);
                 return res.status(503).json({
                     message: 'Account email delivery is temporarily unavailable.',
                     code: 'EMAIL_DELIVERY_UNAVAILABLE',
@@ -255,7 +255,7 @@ router.post('/mobile/register', async (req, res) => {
         if (verificationRequired) {
             const delivered = await sendEmailVerification(newUser.id);
             if (!delivered) {
-                await deleteAccountData(newUser.id);
+                await rollbackRegistration(newUser.id);
                 return res.status(503).json({
                     message: 'Account email delivery is temporarily unavailable.',
                     code: 'EMAIL_DELIVERY_UNAVAILABLE',

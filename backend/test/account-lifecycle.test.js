@@ -1,4 +1,4 @@
-/** @file Regression coverage for account lifecycle: account export returns canonical versioned tracking data without credentials. */
+/** @file Test version-guarded removal and portable export of tracking data without credentials. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -340,8 +340,8 @@ test('account deletion removes only the selected account root', async () => {
     }
   });
 
-  assert.equal(await deleteAccountData(7), true);
-  assert.deepEqual(deleteArgs, { where: { id: 7 } });
+  assert.equal(await deleteAccountData(7, 3), 'completed');
+  assert.deepEqual(deleteArgs, { where: { id: 7, credential_security_version: 3 } });
 });
 
 test('portable export preserves captured and unavailable day plans through JSON serialization', async () => {

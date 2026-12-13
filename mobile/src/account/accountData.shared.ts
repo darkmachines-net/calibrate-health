@@ -1,4 +1,4 @@
-/** @file Shared account-export validation, deletion confirmation, and cleanup dependency contracts. */
+/** @file Shared account-export validation, deletion confirmation and scoped recovery contracts. */
 
 import type { AccountExport } from '@calibrate/api-client';
 import type { AccountDeletionCleanupNotice } from './accountDeletionNotice';
@@ -15,8 +15,13 @@ const FORBIDDEN_EXPORT_KEYS = new Set([
 ]);
 
 export type AccountDeletionDependencies = {
-    /** Delete the server account using the supplied password; rejection prevents local cleanup. */
-    deleteRemoteAccount: (currentPassword: string) => Promise<void>;
+    scope: { serverUrl: string; userId: number };
+    /** Confirm this operation still owns the mounted session before destructive cleanup. */
+    isCurrentAccount: () => boolean;
+    /** Require an explicit acceptance or completion from the server before cleanup. */
+    deleteRemoteAccount: (currentPassword: string) => Promise<'pending' | 'completed'>;
+    /** Remove the preflight marker after the server explicitly rejects the request. */
+    clearCleanupNotice: () => Promise<void>;
     /** Remove queued account-scoped mutations from the device. */
     discardOfflineChanges: () => Promise<void>;
     /** Remove locally stored Health Connect account data. */

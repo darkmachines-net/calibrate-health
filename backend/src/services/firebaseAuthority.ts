@@ -1,10 +1,11 @@
-/** @file Firebase password and native provider credentials with immutable SQL binding and fail-closed session reconciliation. */
+/** @file Firebase password and native provider credentials with immutable SQL binding, session reconciliation and scoped deletion proofs. */
 import { randomUUID } from 'node:crypto';
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type Auth, type UserRecord } from 'firebase-admin/auth';
 import prisma from '../config/database';
 import { usesFirebaseAuthentication, validateCredentialProviderConfiguration } from '../config/credentialProvider';
 import { CredentialProviderUnavailable } from './credentialVerification';
+import { FirebaseDeletions, firebaseSecurityStamp, recentAuthentication, type FirebaseProof } from './firebaseDeletion';
 import { revokeAccountCredentials } from './accountRevocation';
 import { USER_CLIENT_SELECT } from '../utils/userSerialization';
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '../../../shared/legalVersions';
@@ -24,8 +25,12 @@ function providerCode(error: unknown): string | undefined {
 
 /** One configured Firebase project owns passwords; SQL continues to own profiles, authorization and opaque application sessions. */
 export class FirebaseAuthority {
+  readonly deletions: FirebaseDeletions;
+
   /** Inject SDK, database and HTTP boundaries for emulator and failure testing without a second runtime authority. */
-  constructor(private readonly auth: Auth, private readonly database: typeof prisma, private readonly settings: Settings, private readonly fetcher: typeof fetch = fetch) {}
+  constructor(private readonly auth: Auth, private readonly database: typeof prisma, private readonly settings: Settings, private readonly fetcher: typeof fetch = fetch) {
+    this.deletions = new FirebaseDeletions(auth, database, settings.projectId);
+  }
 
   /** Use the selected Firebase endpoint with bounded transport, returning null only for expected credential rejection. */
   private async request(method: string, body: Record<string, unknown>): Promise<RestResponse | null> {
@@ -75,7 +80,7 @@ export class FirebaseAuthority {
         if (providerCode(error) !== 'auth/user-not-found') throw new CredentialProviderUnavailable();
         remote = null;
       }
-      const stamp = JSON.stringify([remote?.tokensValidAfterTime ?? null, remote?.email?.toLowerCase() ?? null, remote?.disabled ?? true, remote?.emailVerified ?? false]);
+      const stamp = firebaseSecurityStamp(remote);
       const allowed = Boolean(remote && !remote.disabled && !current.deletion_pending_at && remote.email?.toLowerCase() === user.email.toLowerCase());
       const changed = current.security_stamp !== stamp;
       if (changed || !allowed) {
@@ -93,6 +98,11 @@ export class FirebaseAuthority {
 
   /** Verify a password with Firebase and revoked-token checking, then return the reconciled SQL security generation. */
   async verify(userId: number, password: string): Promise<number | null> {
+    return (await this.verifyPasswordProof(userId, password))?.version ?? null;
+  }
+
+  /** Return only verified identity, sign-in time and generation for a guarded mutation. Never retain the password or token. */
+  async verifyPasswordProof(userId: number, password: string): Promise<FirebaseProof | null> {
     const identity = await this.identity(userId);
     const user = await this.database.user.findUnique({ where: { id: userId }, select: { email: true } });
     if (!identity || !user) return null;
@@ -100,16 +110,17 @@ export class FirebaseAuthority {
     if (!before.allowed) return null;
     const signed = await this.request('signInWithPassword', { email: user.email, password, returnSecureToken: true });
     if (!signed?.idToken || signed.localId !== identity.uid) return null;
+    let token;
     try {
-      const token = await this.auth.verifyIdToken(signed.idToken, true);
-      const now = Math.floor(Date.now() / 1000);
-      if (token.uid !== identity.uid || token.aud !== this.settings.projectId || token.auth_time < now - 60 || token.auth_time > now + 30) return null;
+      token = await this.auth.verifyIdToken(signed.idToken, true);
+      if (token.uid !== identity.uid || token.aud !== this.settings.projectId || !recentAuthentication(token.auth_time)) return null;
     } catch (error) {
       if (['auth/id-token-revoked', 'auth/user-disabled', 'auth/user-not-found'].includes(providerCode(error) ?? '')) return null;
       throw new CredentialProviderUnavailable();
     }
     const state = await this.reconcile(userId);
-    return state.allowed && state.version === before.version ? state.version : null;
+    if (!state.allowed || state.version !== before.version) return null;
+    return { userId, version: state.version, uid: token.uid, projectId: token.aud, authTime: token.auth_time };
   }
 
   /** Create a new provider identity and matching SQL account; never adopt an existing Firebase email or UID. */
@@ -129,7 +140,7 @@ export class FirebaseAuthority {
       return user;
     } catch {
       if (createdUserId) {
-        await this.deleteAccount(createdUserId).catch(() => {});
+        await this.deletions.rollbackRegistration(createdUserId).catch(() => {});
         throw new CredentialProviderUnavailable();
       }
       // This UID was allocated by this attempt. Cleanup never targets an email-matched existing user.
@@ -141,9 +152,9 @@ export class FirebaseAuthority {
   /**
    * Exchange a native Google credential through Firebase and resolve only its verified project/UID.
    * New accounts require an explicit registration intent and current consent on hosted servers.
-   * Provider credentials remain ephemeral and the returned security generation guards session issuance.
+   * Provider credentials remain ephemeral. The returned proof binds session issuance and deletion to the verified account.
    */
-  async authenticateSocial(credential: SocialCredential, registration: boolean, hosted: boolean): Promise<{ userId: number; version: number }> {
+  async authenticateSocial(credential: SocialCredential, registration: boolean, hosted: boolean): Promise<FirebaseProof> {
     const postBody = new URLSearchParams({ providerId: SOCIAL_AUTH_PROVIDERS.GOOGLE, id_token: credential.idToken });
     const signed = await this.request('signInWithIdp', {
       requestUri: this.settings.origin, postBody: postBody.toString(), returnSecureToken: true
@@ -156,11 +167,10 @@ export class FirebaseAuthority {
       if (['auth/id-token-revoked', 'auth/id-token-expired', 'auth/invalid-id-token', 'auth/argument-error', 'auth/user-disabled', 'auth/user-not-found'].includes(providerCode(error) ?? '')) throw new SocialAuthRejected();
       throw new CredentialProviderUnavailable();
     }
-    const now = Math.floor(Date.now() / 1000);
     const email = normalizeEmailCredential(token.email);
     if (token.uid !== signed.localId || token.aud !== this.settings.projectId ||
         token.firebase?.sign_in_provider !== SOCIAL_AUTH_PROVIDERS.GOOGLE || token.firebase?.tenant ||
-        !Number.isFinite(token.auth_time) || token.auth_time < now - 60 || token.auth_time > now + 30 ||
+        !recentAuthentication(token.auth_time) ||
         !email || token.email_verified !== true) throw new SocialAuthRejected();
     const key = { project_id_uid: { project_id: this.settings.projectId, uid: token.uid } };
     let identity = await this.database.firebaseIdentity.findUnique({ where: key });
@@ -191,13 +201,13 @@ export class FirebaseAuthority {
     }
     const after = await this.reconcile(identity.user_id);
     if (!after.allowed || after.version !== before.version) throw new SocialAuthRejected();
-    return { userId: identity.user_id, version: after.version };
+    return { userId: identity.user_id, version: after.version, uid: token.uid, projectId: token.aud, authTime: token.auth_time };
   }
 
-  /** Send Firebase's hosted verification or reset email; ephemeral provider tokens never leave this method. */
+  /** Deny new verification or recovery mail while deletion is pending. Provider tokens remain internal. */
   async sendEmail(userId: number, kind: 'VERIFY_EMAIL' | 'PASSWORD_RESET'): Promise<boolean> {
     const identity = await this.identity(userId);
-    if (!identity) return false;
+    if (!identity || identity.deletion_pending_at) return false;
     try {
       const remote = await this.auth.getUser(identity.uid);
       const local = await this.database.user.findUnique({ where: { id: userId }, select: { email: true } });
@@ -249,10 +259,10 @@ export class FirebaseAuthority {
     });
   }
 
-  /** Replace a reauthenticated user's Firebase password and revoke every local session, including the caller. */
+  /** Replace an active user's Firebase password and revoke every session. Pending deletion denies the change. */
   async changePassword(userId: number, password: string): Promise<void> {
     const identity = await this.identity(userId);
-    if (!identity) throw new CredentialProviderUnavailable();
+    if (!identity || identity.deletion_pending_at) throw new CredentialProviderUnavailable();
     try {
       await this.auth.updateUser(identity.uid, { password });
       await this.auth.revokeRefreshTokens(identity.uid);
@@ -260,42 +270,6 @@ export class FirebaseAuthority {
       // Explicit revocation also covers two provider changes inside the same timestamp second.
       await this.revokeLocalCredentials(userId);
     } catch { throw new CredentialProviderUnavailable(); }
-  }
-
-  /** Remove the mapped Firebase identity first; a retry can finish SQL deletion after a lost acknowledgement. */
-  async deleteIdentity(userId: number): Promise<void> {
-    const identity = await this.identity(userId);
-    if (!identity) throw new CredentialProviderUnavailable();
-    try { await this.auth.deleteUser(identity.uid); }
-    catch (error) { if (providerCode(error) !== 'auth/user-not-found') throw new CredentialProviderUnavailable(); }
-  }
-
-  /** Persist deletion intent and revoke access before remote deletion; maintenance completes uncertain provider operations. */
-  async deleteAccount(userId: number): Promise<boolean> {
-    if (!await this.identity(userId)) throw new CredentialProviderUnavailable();
-    await this.database.$transaction(async tx => {
-      await tx.user.update({ where: { id: userId }, data: { credential_security_version: { increment: 1 } } });
-      await tx.firebaseIdentity.update({ where: { user_id: userId }, data: { deletion_pending_at: new Date() } });
-      await revokeAccountCredentials(tx, userId);
-    });
-    await this.finishDeletion(userId);
-    return true;
-  }
-
-  /** Complete only an already authorized deletion, accepting provider-not-found on retry. */
-  private async finishDeletion(userId: number): Promise<void> {
-    const identity = await this.identity(userId);
-    if (!identity?.deletion_pending_at) return;
-    await this.deleteIdentity(userId);
-    await this.database.user.deleteMany({ where: { id: userId } });
-  }
-
-  /** Retry a bounded batch of durable deletion intents; errors stay private and leave intent available for the next pass. */
-  async retryDeletions(): Promise<void> {
-    const pending = await this.database.firebaseIdentity.findMany({
-      where: { project_id: this.settings.projectId, deletion_pending_at: { not: null } }, take: 20, orderBy: { deletion_pending_at: 'asc' }, select: { user_id: true }
-    });
-    for (const identity of pending) await this.finishDeletion(identity.user_id).catch(() => {});
   }
 }
 
@@ -334,7 +308,7 @@ export function startFirebaseAccountMaintenance(): void {
   const retry = async () => {
     if (running) return;
     running = true;
-    try { await authority.retryDeletions(); } catch { console.warn('Firebase account cleanup will retry; check provider connectivity if deletion remains pending.'); }
+    try { await authority.deletions.retry(); } catch { console.warn('Firebase account cleanup will retry; check provider connectivity if deletion remains pending.'); }
     finally { running = false; }
   };
   void retry();

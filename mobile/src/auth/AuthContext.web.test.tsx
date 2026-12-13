@@ -1,4 +1,4 @@
-/** @file Regression coverage for serving-origin browser authentication: browser onboarding draft cleanup. */
+/** @file Browser sessions, scoped cleanup and recovery of pending or unconfirmed deletion after relaunch. */
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,8 +29,11 @@ jest.mock('../config/server', () => ({
 jest.mock('./devAutoLogin', () => ({ restoreBrowserDevelopmentSession: (...args: unknown[]) => mockRestoreSession(...args) }));
 jest.mock('../notifications/browserPush.web', () => ({ cleanupBrowserPushBeforeSessionChange: jest.fn(async () => undefined) }));
 jest.mock('../pwa/cacheIsolation.web', () => ({ clearBrowserUserScopedCaches: jest.fn(async () => undefined) }));
+jest.mock('../offline/accountCleanup', () => ({ clearOfflineOutboxAccountData: jest.fn(async () => undefined) }));
 jest.mock('../onboarding/draftStorage', () => ({ clearOnboardingDraft: jest.fn(async () => undefined) }));
 
+import { writeAccountDeletionCleanupNotice } from '../account/accountDeletionNotice';
+import { clearOfflineOutboxAccountData } from '../offline/accountCleanup';
 import { AuthProvider, useAuth } from './AuthContext.web';
 import { clearOnboardingDraft } from '../onboarding/draftStorage';
 import { clearBrowserUserScopedCaches } from '../pwa/cacheIsolation.web';
@@ -49,6 +52,29 @@ describe('browser onboarding draft cleanup', () => {
         jest.clearAllMocks();
         mockRestoreSession.mockReset().mockResolvedValue({ user: USER });
         mockLoginBrowser.mockReset().mockResolvedValue({ user: USER });
+    });
+
+    it.each(['unknown', 'pending'] as const)('restores %s deletion guidance and cleans only accepted work', async outcome => {
+        try {
+            await writeAccountDeletionCleanupNotice({
+                scope: { serverUrl: 'https://health.example', userId: USER.id }, version: 1, outcome,
+                watchCleanupRequired: false, appDataCleanupRequired: false, credentialCleanupRequired: false,
+                ...(outcome === 'pending' ? { resume: true } : {})
+            });
+            const { result } = await renderAuth();
+            await waitFor(() => expect(result.current.isLoading).toBe(false));
+            expect(result.current.accountDeletionCleanupNotice?.outcome).toBe(outcome);
+            if (outcome === 'pending') {
+                expect(mockRestoreSession).not.toHaveBeenCalled();
+                expect(clearOfflineOutboxAccountData).toHaveBeenCalledWith('https://health.example', USER.id);
+                expect(result.current.user).toBeNull();
+            } else {
+                expect(clearOfflineOutboxAccountData).not.toHaveBeenCalled();
+                expect(result.current.user?.id).toBe(USER.id);
+            }
+        } finally {
+            await AsyncStorage.clear();
+        }
     });
 
     it.each(['logout', 'clearLocalSession'] as const)('clears the current account draft on %s', async (method) => {

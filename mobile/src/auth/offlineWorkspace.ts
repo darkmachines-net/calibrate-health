@@ -1,4 +1,4 @@
-/** @file Account/server-scoped offline identity snapshots for local continuity without granting server authorization. */
+/** @file Ownership checks and offline identity snapshots for local continuity without granting server authorization. */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dehydrate, hydrate, type DehydratedState, type QueryClient } from '@tanstack/react-query';
@@ -47,6 +47,16 @@ export function saveOfflineWorkspace(server: string, user: UserClientPayload, cl
             }
         } catch { /* Invalid prior data cannot replace the verified account snapshot. */ }
         await AsyncStorage.setItem(key(server), JSON.stringify(next));
+    });
+}
+
+/** Check ownership without hydrating any cached health data during deletion recovery. */
+export function matchesOfflineOwner(server: string, userId: number): Promise<boolean> {
+    return serialize(server, async () => {
+        const encoded = await AsyncStorage.getItem(key(server));
+        if (!encoded) return true;
+        const snapshot = JSON.parse(encoded) as Snapshot;
+        return snapshot.version === 1 && snapshot.origin === origin(server) && snapshot.user?.id === userId;
     });
 }
 

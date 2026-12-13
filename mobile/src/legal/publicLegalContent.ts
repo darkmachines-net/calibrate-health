@@ -1,4 +1,4 @@
-/** @file Canonical public privacy, password/provider account deletion, legal contact and self-hosting disclosures. */
+/** @file Canonical public privacy, account deletion timing and recovery, legal contact and self-hosting disclosures. */
 
 export type PublicLegalSection = {
     title: string;
@@ -191,9 +191,10 @@ export const ACCOUNT_DELETION_INTRO = [
 
 export const ACCOUNT_DELETION_SECTIONS: PublicLegalSection[] = [
     {
-        title: 'Delete immediately while signed in',
+        title: 'Delete while signed in',
         paragraphs: [
-            'Sign in, open Settings, find Account, and choose Delete account. Type the requested confirmation and enter your current password, or confirm with Google or Apple in the mobile app when available. Deletion from the active Calibrate database is immediate, permanent, and cannot be undone.'
+            'Sign in, open Settings, find Account, and choose Delete account. Type the requested confirmation and enter your current password, or confirm with the same Google account in the mobile app when available. Once accepted, deletion cannot be undone. Access stops immediately. If an identity service is unavailable during cleanup, Calibrate keeps the account locked and retries automatically until deletion finishes.',
+            'If you lose the connection before receiving confirmation, the request may still have been accepted. Reconnect to check access. Contact the service operator if you need help confirming the result.'
         ]
     },
     {

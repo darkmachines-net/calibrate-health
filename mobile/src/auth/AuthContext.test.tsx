@@ -1,4 +1,4 @@
-/** @file Configured-backend authentication persistence, provider cancellation and compatibility recovery. */
+/** @file Native authentication, scoped deletion recovery, provider cancellation and compatibility checks. */
 
 const mockSecureLogoutStorage = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(async (key: string) => mockSecureLogoutStorage.get(key) ?? null), setItemAsync: jest.fn(async (key: string, value: string) => { mockSecureLogoutStorage.set(key, value); }), deleteItemAsync: jest.fn(async (key: string) => { mockSecureLogoutStorage.delete(key); }) }));
@@ -71,12 +71,9 @@ jest.mock('./storage', () => ({
     writeStoredTokens: jest.fn(async () => undefined)
 }));
 
-jest.mock('../account/accountDeletionNotice', () => ({
-    assertAccountDeletionCleanupAcknowledged: jest.fn(),
-    clearAccountDeletionCleanupNotice: jest.fn(async () => undefined),
-    readAccountDeletionCleanupNotice: jest.fn(async () => null),
-    writeAccountDeletionCleanupNotice: jest.fn(async () => undefined)
-}));
+jest.mock('../offline/accountCleanup', () => ({ clearOfflineOutboxAccountData: jest.fn(async () => undefined) }));
+jest.mock('../healthConnect/accountCleanup', () => ({ clearHealthConnectAccountData: jest.fn(async () => undefined) }));
+jest.mock('../wear/accountCleanup', () => ({ clearWearAccountData: jest.fn(async () => undefined) }));
 
 jest.mock('./devAutoLogin', () => ({
     DEV_TEST_EMAIL: 'test@example.com',
@@ -91,6 +88,10 @@ jest.mock('../config/server', () => ({
     testCalibrateServerConnection: jest.fn()
 }));
 
+import { writeAccountDeletionCleanupNotice } from '../account/accountDeletionNotice';
+import { clearOfflineOutboxAccountData } from '../offline/accountCleanup';
+import { clearHealthConnectAccountData } from '../healthConnect/accountCleanup';
+import { clearWearAccountData } from '../wear/accountCleanup';
 import { writeStoredTokens, clearStoredTokens, readStoredTokens } from './storage';
 import { clearOnboardingDraft } from '../onboarding/draftStorage';
 import { getDefaultServerUrl, testCalibrateServerConnection } from '../config/server';
@@ -103,6 +104,37 @@ describe('AuthProvider client/server compatibility recovery', () => {
         jest.clearAllMocks();
         mockGetClientConfig.mockReset();
         mockRefreshMobile.mockReset();
+    });
+
+    it.each(['unknown', 'pending'] as const)('handles %s deletion on relaunch before refreshing native credentials', async outcome => {
+        await writeAccountDeletionCleanupNotice({
+            version: 1, outcome, scope: { serverUrl: 'https://health.example', userId: 7 },
+            watchCleanupRequired: false, credentialCleanupRequired: false, appDataCleanupRequired: false,
+            ...(outcome === 'pending' ? { resume: true } : {})
+        });
+        mockGetClientConfig.mockResolvedValue({ server_version: '1.99.9' });
+        mockRefreshMobile.mockResolvedValue({
+            access_token: 'next-access', refresh_token: 'next-refresh', user: { id: 7, email: 'person@example.com' }
+        });
+        const queryClient = new QueryClient();
+        const wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+            <QueryClientProvider client={queryClient}><AuthProvider>{children}</AuthProvider></QueryClientProvider>
+        );
+        const { result } = await renderHook(() => useAuth(), { wrapper });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        expect(result.current.accountDeletionCleanupNotice?.outcome).toBe(outcome);
+        for (const cleanup of [clearOfflineOutboxAccountData, clearHealthConnectAccountData, clearWearAccountData]) {
+            if (outcome === 'pending') expect(cleanup).toHaveBeenCalledWith('https://health.example', 7);
+            else expect(cleanup).not.toHaveBeenCalled();
+        }
+        if (outcome === 'pending') {
+            expect(mockRefreshMobile).not.toHaveBeenCalled();
+            expect(clearStoredTokens).toHaveBeenCalled();
+            expect(result.current.user).toBeNull();
+        } else {
+            expect(clearStoredTokens).not.toHaveBeenCalled();
+            expect(result.current.user?.id).toBe(7);
+        }
     });
 
     it('retains tokens during a startup mismatch and resumes the saved session after recheck', async () => {

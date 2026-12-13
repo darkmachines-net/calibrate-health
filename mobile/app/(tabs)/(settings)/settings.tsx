@@ -1,5 +1,6 @@
-/** @file Account settings, sessions, integrations, offline recovery and deletion with password or native provider proof. */
+/** @file Account settings, sessions, integrations, offline recovery and scoped recovery for password or provider deletion. */
 
+import { DeletionRecoveryNotice } from '../../../src/account/DeletionRecoveryNotice';
 import React, { useState } from 'react';
 import { Image, Platform, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -85,7 +86,7 @@ export function SettingsScreen({ category }: { category?: SettingsCategoryId }) 
     const router = useRouter();
     const {
         api, user, clearLocalSession, logout, persistAccountDeletionCleanupNotice,
-        serverUrl, updateCurrentUser
+        serverUrl, updateCurrentUser, isCurrentAccount, acknowledgeAccountDeletionCleanupNotice
     } = useAuth();
     const {
         isReady: isOutboxReady,
@@ -165,6 +166,9 @@ export function SettingsScreen({ category }: { category?: SettingsCategoryId }) 
             const accountUserId = user.id;
             const accountServerUrl = serverUrl;
             await deleteAccountAndClearLocalData(deleteAccountPassword, {
+                scope: { serverUrl, userId: accountUserId },
+                isCurrentAccount: () => isCurrentAccount(serverUrl, accountUserId),
+                clearCleanupNotice: acknowledgeAccountDeletionCleanupNotice,
                 deleteRemoteAccount: () => api.deleteAccount(credential),
                 discardOfflineChanges,
                 clearHealthConnectData: healthConnect.clearAccountData,
@@ -342,6 +346,7 @@ export function SettingsScreen({ category }: { category?: SettingsCategoryId }) 
 
     return (
         <TabScreen contentWidth="overview">
+            {!deleteAccount.isPending && <DeletionRecoveryNotice />}
             {showProfilePlanningStatus && hasPendingWeightChange && (
                 <AppSection>
                     <AppText variant="subtitle">Weight change syncing</AppText>

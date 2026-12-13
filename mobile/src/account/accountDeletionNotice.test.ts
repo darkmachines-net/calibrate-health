@@ -1,4 +1,4 @@
-/** @file Regression coverage for account Deletion Notice: account deletion cleanup notice. */
+/** @file Check durable session-independent guidance and account-bound deletion journal recovery. */
 
 const mockStorage = new Map<string, string>();
 
@@ -29,6 +29,21 @@ const notice: AccountDeletionCleanupNotice = {
 
 describe('account deletion cleanup notice', () => {
     beforeEach(() => mockStorage.clear());
+
+    it('never presents an unknown or accepted request as completed or recommends wiping on timeout', async () => {
+        const unknown = { ...notice, outcome: 'unknown' as const };
+        await writeAccountDeletionCleanupNotice(unknown);
+        expect(await readAccountDeletionCleanupNotice()).toEqual(unknown);
+        const message = accountDeletionCleanupGuidance(unknown);
+        expect(message).toMatch(/could not confirm/);
+        expect(message).not.toMatch(/was deleted|clear Calibrate|reinstall|Disconnect this watch/);
+        const pending = accountDeletionCleanupGuidance({ ...notice, outcome: 'pending' }, 'web');
+        expect(pending).toContain('retry automatically');
+        expect(pending).toContain('clear site data');
+        expect(pending).not.toMatch(/was deleted|Android/);
+        mockStorage.set([...mockStorage.keys()][0]!, JSON.stringify({ ...unknown, resume: true }));
+        expect(await readAccountDeletionCleanupNotice()).toBeNull();
+    });
 
     it('survives a fresh read and remains until explicit acknowledgement', async () => {
         await writeAccountDeletionCleanupNotice(notice);

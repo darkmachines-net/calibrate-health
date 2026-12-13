@@ -5271,6 +5271,18 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Deletion accepted and local access revoked. Server cleanup will retry automatically. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "pending";
+                    };
+                };
+            };
             /** @description Account, sessions, and all user-owned data were deleted. */
             204: {
                 headers: {
@@ -5288,6 +5300,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description Authorization changed before acceptance. Reauthenticate before submitting again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
 }

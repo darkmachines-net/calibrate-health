@@ -1,7 +1,8 @@
-/** @file Account data export and deletion with credential/session cleanup and explicit transactional boundaries. */
+/** @file Account data export, proof-bound deletion and separate registration rollback. */
 
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
+import type { DeletionOutcome, FirebaseProof } from './firebaseDeletion';
 import { firebaseAuthority } from './firebaseAuthority';
 
 export const ACCOUNT_EXPORT_FORMAT = 'calibrate-account-export';
@@ -589,10 +590,21 @@ export function serializeAccountExport(user: AccountExportRow, now = new Date())
   };
 }
 
-/** Delete provider identity and account data; Firebase uses durable intent so interrupted deletion remains revoked and retryable. */
-export async function deleteAccountData(userId: number): Promise<boolean> {
+/** Accept only the active authority's proof. Pending means access is revoked but completion remains unconfirmed. */
+export async function deleteAccountData(userId: number, proof: number | FirebaseProof): Promise<DeletionOutcome> {
   const authority = firebaseAuthority();
-  if (authority) return authority.deleteAccount(userId);
-  const result = await prisma.user.deleteMany({ where: { id: userId } });
-  return result.count > 0;
+  if (authority) {
+    if (typeof proof === 'number') return 'rejected';
+    return authority.deletions.request(userId, proof);
+  }
+  if (typeof proof !== 'number') return 'rejected';
+  const result = await prisma.user.deleteMany({ where: { id: userId, credential_security_version: proof } });
+  return result.count > 0 ? 'completed' : 'rejected';
+}
+
+/** Undo only a just-created account when registration cannot deliver the required verification. */
+export async function rollbackRegistration(userId: number): Promise<void> {
+  const authority = firebaseAuthority();
+  if (authority) return authority.deletions.rollbackRegistration(userId);
+  await prisma.user.deleteMany({ where: { id: userId } });
 }
