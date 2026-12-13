@@ -289,6 +289,25 @@ test('activity route returns every requested date with optional summary and reco
   assert.equal(recordWhere.user_id, 7);
 });
 
+test('summary days report record presence without reading source records', async () => {
+  const router = loadActivityRouter({
+    activityRecord: {
+      groupBy: async ({ by, where }) => {
+        assert.deepEqual(by, ['local_date']);
+        assert.equal(where.user_id, 7);
+        return [{ local_date: where.local_date.gte }];
+      },
+      findMany: async () => assert.fail('should not fetch individual records')
+    }
+  });
+  const res = createRes();
+  await getRouteHandler(router, 'get', '/days')({
+    user: { id: 7, timezone: 'UTC' },
+    query: { start: '2026-07-11', end: '2026-07-12', include_records: 'false' }
+  }, res);
+  assert.deepEqual(res.body.days.map(day => [day.has_records, day.records]), [[true, []], [false, []]]);
+});
+
 test('activity route authoritatively replaces a reset window and replays without a second delete', async () => {
   const records = [
     storedRecord({

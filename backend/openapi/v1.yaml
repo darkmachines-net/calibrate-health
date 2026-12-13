@@ -1348,6 +1348,10 @@ paths:
     get:
       operationId: getActivityDays
       parameters:
+        - name: include_records
+          in: query
+          description: Set false for day summaries and source-record presence only.
+          schema: { type: boolean, default: true }
         - name: start
           in: query
           schema: { type: string, format: date }
@@ -3094,6 +3098,7 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/ActivityDaySummary' }
             - { type: 'null' }
+        has_records: { type: boolean, description: Whether any records exist in summary-only mode. }
         records:
           type: array
           items: { $ref: '#/components/schemas/ActivityRecord' }

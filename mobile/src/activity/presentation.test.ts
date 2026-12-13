@@ -60,6 +60,7 @@ describe('activity presentation', () => {
         };
         expect(hasImportedActivity([{ local_date: '2026-07-11', summary: emptySummary, records: [] }])).toBe(false);
         expect(hasImportedActivity([{ local_date: '2026-07-11', summary, records: [] }])).toBe(true);
+        expect(hasImportedActivity([{ local_date: '2026-07-11', summary: null, records: [], has_records: true }])).toBe(true);
         expect(hasImportedActivity([{
             local_date: '2026-07-11',
             summary: emptySummary,

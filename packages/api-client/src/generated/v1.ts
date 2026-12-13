@@ -2170,6 +2170,8 @@ export interface components {
             /** Format: date */
             local_date: string;
             summary: components["schemas"]["ActivityDaySummary"] | null;
+            /** @description Whether any records exist in summary-only mode. */
+            has_records?: boolean;
             records: components["schemas"]["ActivityRecord"][];
         };
         ActivityDaysResponse: {
@@ -4922,6 +4924,8 @@ export interface operations {
     getActivityDays: {
         parameters: {
             query?: {
+                /** @description Set false for day summaries and source-record presence only. */
+                include_records?: boolean;
                 start?: string;
                 end?: string;
             };

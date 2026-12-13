@@ -189,16 +189,20 @@ router.get('/days', async (req, res) => {
   }
 
   try {
-    const [summaries, records] = await Promise.all([
-      prisma.activityDaySummary.findMany({
-        where: { user_id: user.id, local_date: { gte: range.start, lte: range.end } },
-        orderBy: { local_date: 'asc' }
-      }),
-      prisma.activityRecord.findMany({
-        where: { user_id: user.id, local_date: { gte: range.start, lte: range.end } },
+    const flag = req.query.include_records;
+    if (flag !== undefined && flag !== 'false' && flag !== 'true') {
+      return res.status(400).json({ message: 'Invalid include_records option' });
+    }
+    const where = { user_id: user.id, local_date: { gte: range.start, lte: range.end } };
+    const [summaries, records, dates] = await Promise.all([
+      prisma.activityDaySummary.findMany({ where }),
+      flag === 'false' ? [] : prisma.activityRecord.findMany({
+        where,
         orderBy: [{ local_date: 'asc' }, { start_time: 'asc' }, { id: 'asc' }]
-      })
+      }),
+      flag === 'false' ? prisma.activityRecord.groupBy({ by: ['local_date'], where }) : []
     ]);
+    const withRecords = new Set(dates.map(row => toDateKey(row.local_date)));
     const summariesByDate = new Map(summaries.map((summary) => [toDateKey(summary.local_date), summary]));
     const recordsByDate = new Map<string, typeof records>();
     for (const record of records) {
@@ -218,6 +222,7 @@ router.get('/days', async (req, res) => {
         summary: summariesByDate.has(localDate)
           ? serializeDaySummary(summariesByDate.get(localDate) as StoredDaySummary)
           : null,
+        ...(flag === 'false' ? { has_records: withRecords.has(localDate) } : {}),
         records: (recordsByDate.get(localDate) ?? []).map((record) =>
           serializeActivityRecord(record as StoredActivityRecord)
         )

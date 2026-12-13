@@ -1140,8 +1140,9 @@ export class CalibrateApiClient {
     }
 
     /** Lists stored activity summaries within optional local-date boundaries. */
-    getActivityDays(params: { start?: string; end?: string } = {}): Promise<ActivityDaysResponse> {
+    getActivityDays(params: { start?: string; end?: string; includeRecords?: boolean } = {}): Promise<ActivityDaysResponse> {
         const query = new URLSearchParams();
+        if (params.includeRecords === false) query.set('include_records', 'false');
         if (params.start) query.set('start', params.start);
         if (params.end) query.set('end', params.end);
         const suffix = query.toString() ? `?${query.toString()}` : '';

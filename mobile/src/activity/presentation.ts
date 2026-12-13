@@ -40,7 +40,7 @@ export function isActivitySummaryEmpty(summary: ActivityDaySummary | null | unde
 
 /** Reports whether any day contains imported summary values or individual activity records. */
 export function hasImportedActivity(days: ActivityDaysResponse['days'] | null | undefined): boolean {
-    return (days ?? []).some((day) => !isActivitySummaryEmpty(day.summary) || day.records.length > 0);
+    return (days ?? []).some((day) => !isActivitySummaryEmpty(day.summary) || day.has_records === true || day.records.length > 0);
 }
 /** Marks today's summary delayed only when its valid observation time exceeds the freshness threshold. */
 export function isActivitySummaryDelayed(

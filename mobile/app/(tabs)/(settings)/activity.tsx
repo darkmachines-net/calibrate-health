@@ -240,8 +240,8 @@ export default function ActivityScreen() {
         queryFn: () => api.getActivityDays({ start: navigation.selectedDate, end: navigation.selectedDate })
     });
     const historyQuery = useQuery({
-        queryKey: ['mobile-activity-days', historyStart, navigation.today],
-        queryFn: () => api.getActivityDays({ start: historyStart, end: navigation.today })
+        queryKey: ['mobile-activity-days', historyStart, navigation.today, 'summary'],
+        queryFn: () => api.getActivityDays({ start: historyStart, end: navigation.today, includeRecords: false })
     });
     const isOnline = useOnlineStatus();
     const selectedState = useAsyncResourceState(selectedQuery, (data) => data.days.length === 0);
