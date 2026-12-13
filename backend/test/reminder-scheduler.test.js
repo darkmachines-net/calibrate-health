@@ -12,7 +12,7 @@ function stubModule(resolvedPath, exports) {
   require.cache[resolvedPath] = moduleInstance;
 }
 
-function loadReminderScheduler({ users, deliveryCalls }) {
+function loadReminderScheduler({ users, deliveryCalls, reads = [] }) {
   const dbPath = require.resolve('../src/config/database');
   const inAppPath = require.resolve('../src/services/inAppNotifications');
   const foodTrackingPath = require.resolve('../src/services/foodTracking');
@@ -24,13 +24,16 @@ function loadReminderScheduler({ users, deliveryCalls }) {
   delete require.cache[schedulerPath];
 
   stubModule(dbPath, {
+    foodTrackingPause: { findMany: async () => { reads.push('pause'); return [{ user_id: 1 }]; } },
+    foodLogDay: { findMany: async () => { reads.push('day'); return [{ user_id: 2 }]; } },
+    foodLog: { groupBy: async () => { reads.push('food'); return [{ user_id: 3 }]; } },
+    bodyMetric: { findMany: async () => { reads.push('weight'); return [{ user_id: 4 }]; } },
     user: {
-      findMany: async () => users
+      findMany: async ({ where, take }) => users.filter(user => user.id > where.id.gt).slice(0, take)
     }
   });
   stubModule(inAppPath, {
     buildReminderInAppDedupeKey: (type, localDate) => `${type}:${localDate.toISOString()}`,
-    getReminderMissingStatusForDate: async () => ({ missingWeight: true, missingFood: true }),
     resolveInactiveReminderNotificationsForUser: async () => {}
   });
   stubModule(foodTrackingPath, {
@@ -98,4 +101,20 @@ test('equal reminder times remain separate so each type keeps an independent rec
       [InAppNotificationType.LOG_FOOD_REMINDER]
     ]
   );
+});
+
+test('skip all pre-schedule evidence and batch due users by local day and page', async () => {
+  const reads = [], deliveryCalls = [];
+  const users = Array.from({ length: 100 }, (_, i) => ({
+    id: i + 1, timezone: 'UTC', reminder_log_weight_enabled: true, reminder_log_food_enabled: true,
+    reminder_log_weight_minute: 540, reminder_log_food_minute: 540,
+    reminder_quiet_hours_start_minute: null, reminder_quiet_hours_end_minute: null
+  }));
+  const scheduler = loadReminderScheduler({ users, deliveryCalls, reads });
+  await scheduler.createAndSendScheduledReminders(new Date('2026-08-09T08:30Z'));
+  assert.deepEqual(reads, []);
+  await scheduler.createAndSendScheduledReminders(new Date('2026-08-09T09:00Z'));
+  assert.equal(reads.length, 4);
+  assert.equal(deliveryCalls.length, 195);
+  assert.equal(deliveryCalls.some(request => request.userId === 1), false);
 });
