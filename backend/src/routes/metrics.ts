@@ -280,6 +280,16 @@ function applyAbsoluteDateFilter<T extends { date: Date }>(rows: T[], start?: Da
     });
 }
 
+/** Inclusive start shared by query predicates and defensive response filtering. */
+function relativeStart(range: MetricsRange | null, end: Date): Date | undefined {
+    switch (range) {
+        case METRICS_RANGE_OPTIONS.WEEK: return addUtcDays(end, -WEEK_COMPARISON_DAYS);
+        case METRICS_RANGE_OPTIONS.MONTH: return addUtcDays(end, -FOUR_WEEK_COMPARISON_DAYS);
+        case METRICS_RANGE_OPTIONS.YEAR: return addUtcYearsClamped(end, -1);
+        default: return undefined;
+    }
+}
+
 /**
  * Apply a relative date window anchored to the user's current local date.
  */
@@ -289,24 +299,8 @@ function applyRelativeRangeFilter<T>(
     rangeEndDate: Date,
     getDate: (row: T) => Date
 ): T[] {
-    if (range === null || range === METRICS_RANGE_OPTIONS.ALL || rows.length === 0) {
-        return rows;
-    }
-
-    let startDate: Date;
-    switch (range) {
-        case METRICS_RANGE_OPTIONS.WEEK:
-            startDate = addUtcDays(rangeEndDate, -WEEK_COMPARISON_DAYS);
-            break;
-        case METRICS_RANGE_OPTIONS.MONTH:
-            startDate = addUtcDays(rangeEndDate, -FOUR_WEEK_COMPARISON_DAYS);
-            break;
-        case METRICS_RANGE_OPTIONS.YEAR:
-            startDate = addUtcYearsClamped(rangeEndDate, -1);
-            break;
-        default:
-            return rows;
-    }
+    const startDate = relativeStart(range, rangeEndDate);
+    if (!startDate) return rows;
     return rows.filter((row) => {
         const rowDate = getDate(row);
         return rowDate >= startDate && rowDate <= rangeEndDate;
@@ -450,6 +444,21 @@ const LEGACY_TREND_FALLBACK = { weeklyRate: 0, volatility: 'low' as const };
 
 type TrendHistoryBounds = { first: Date | null; last: Date | null; count: number };
 
+const trendInclude = {
+    trend: {
+        select: {
+            trend_weight_grams: true,
+            trend_ci_lower_grams: true,
+            trend_ci_upper_grams: true,
+            trend_std_grams: true,
+            trend_rate_grams_per_day: true,
+            trend_rate_std_grams_per_day: true,
+            model_version: true,
+            source_revision: true
+        }
+    }
+} as const;
+
 /**
  * Read a display page and its bounded model inputs from one snapshot. The model anchor is independent
  * of the page so neighboring requests agree on which readings are modeled and on their estimates.
@@ -470,10 +479,11 @@ async function readTrendHistoryPage(userId: number, start: Date, end: Date, asOf
         }
         const rows = await tx.bodyMetric.findMany({
             where: { user_id: userId, OR: windows },
-            orderBy: { date: 'asc' }
+            orderBy: { date: 'asc' },
+            include: trendInclude
         });
         return {
-            rows: rows.map((row) => ({ ...row, trend: null })),
+            rows,
             bounds: { first: history._min.date, last, count: history._count._all }
         };
     }, { isolationLevel: 'RepeatableRead' });
@@ -744,12 +754,14 @@ router.get('/', async (req, res) => {
         // Future dates are never evidence. Historical end dates become reproducible as-of boundaries.
         const effectiveEndDate = requestedEnd && requestedEnd < currentLocalDate ? requestedEnd : currentLocalDate;
         const relativeRangeEndDate = effectiveEndDate;
+        const lower = relativeStart(rangeOption ?? null, relativeRangeEndDate);
+        const displayStart = lower && (!requestedStart || lower > requestedStart) ? lower : requestedStart;
 
         if (includeTrend) {
             const modelAsOfDate = requestedAsOf && requestedAsOf < currentLocalDate ? requestedAsOf
                 : requestedAsOf ? currentLocalDate : effectiveEndDate;
-            const page = requestedAsOf && requestedStart
-                ? await readTrendHistoryPage(user.id, requestedStart, effectiveEndDate, modelAsOfDate)
+            const page = displayStart && (requestedAsOf || lower)
+                ? await readTrendHistoryPage(user.id, displayStart, effectiveEndDate, modelAsOfDate)
                 : null;
             const isHistoricalAsOf = modelAsOfDate < currentLocalDate;
             let materializationAvailability: WeightTrendMaterializationAvailability = 'available';
@@ -759,20 +771,7 @@ router.get('/', async (req, res) => {
             const queriedMetricsAsc = page?.rows ?? await prisma.bodyMetric.findMany({
                 where: { user_id: user.id, date: { lte: effectiveEndDate } },
                 orderBy: { date: 'asc' },
-                include: {
-                    trend: {
-                        select: {
-                            trend_weight_grams: true,
-                            trend_ci_lower_grams: true,
-                            trend_ci_upper_grams: true,
-                            trend_std_grams: true,
-                            trend_rate_grams_per_day: true,
-                            trend_rate_std_grams_per_day: true,
-                            model_version: true,
-                            source_revision: true
-                        }
-                    }
-                }
+                include: trendInclude
             });
             // Keep the application boundary defensive for test doubles and legacy rows as well as the DB predicate.
             const storedMetricsAsc = queriedMetricsAsc.filter((metric) => metric.date <= modelAsOfDate);
@@ -824,7 +823,7 @@ router.get('/', async (req, res) => {
 
         const smoothingWindowDays = typeof smoothingDays === 'number' ? smoothingDays : null;
         const queryStart =
-            smoothingWindowDays && requestedStart ? addUtcDays(requestedStart, -(smoothingWindowDays - 1)) : requestedStart;
+            smoothingWindowDays && displayStart ? addUtcDays(displayStart, -(smoothingWindowDays - 1)) : displayStart;
 
         const whereClause: Prisma.BodyMetricWhereInput = { user_id: user.id };
         if (queryStart || effectiveEndDate) {

@@ -67,6 +67,27 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     const month = await measure('calendar', () => getEffectiveFoodDayRange(user.id, at(1), at(30), at(31)), 5);
     assert.equal(month.value.length, 30);
     assert.equal(month.rows, 31);
+
+    // Invoke the same final route handlers used by HTTP, without network or auth overhead.
+    async function request(router, method, route, { query = {}, body = {}, headers = {} } = {}) {
+      const layer = router.stack.find(item => item.route?.path === route && item.route.methods[method]);
+      const res = {
+        statusCode: 200, status(code) { this.statusCode = code; return this; },
+        json(data) { this.body = data; return this; }
+      };
+      await layer.route.stack.at(-1).handle({ user, query, body, headers }, res);
+      assert.ok(res.statusCode < 400, route + ' failed with ' + res.statusCode);
+      return res.body;
+    }
+    await db.bodyMetric.createMany({ data: Array.from({ length: 1800 }, (_, i) => ({
+      user_id: user.id, date: at(30 - i), weight_grams: 80000 + i
+    })) });
+    const metrics = require('../src/routes/metrics').default;
+    const trend = await measure('five years, monthly trend', () => request(metrics, 'get', '/', {
+      query: { include_trend: 'true', range: 'month', end: '2026-06-30' }
+    }), 7);
+    assert.equal(trend.value.meta.total_points, 1800);
+    assert.ok(trend.rows <= 151);
   } finally {
     try {
       await disconnect?.();

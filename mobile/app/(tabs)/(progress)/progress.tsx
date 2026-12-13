@@ -102,7 +102,7 @@ export default function ProgressScreen() {
     const profileQuery = useQuery({ queryKey: ['mobile-profile'], queryFn: () => api.getUserProfile() });
     const metricsQuery = useTrackingMetrics();
     const trendSummaryQuery = useQuery({
-        queryKey: ['mobile-metrics-trend', 'summary'],
+        queryKey: ['mobile-metrics-trend', 'month'],
         queryFn: () => api.getTrendMetrics({ range: 'month' })
     });
     const isOnline = useOnlineStatus();
