@@ -82,6 +82,12 @@ profiles deploy to `https://calibratehealth.app`. The [GCP deployment guide](../
 federation, [Terraform environment setup](../../deploy/gcp/README.md#terraform-release-environments)
 and rollout boundaries. Infrastructure-only checks do not bump application versions.
 
+For each profile, the toolkit checks that the latest successful phone, Wear and
+iOS builds each have a successful submission from the same run and build commit.
+If any submission is missing, a fresh dispatch rebuilds and submits all three
+targets, reserves a new code pair and updates server diagnostics. This can repeat
+a successful phone submission after a Wear failure, even with unchanged source.
+
 Use **Re-run failed jobs** after correcting a failure. Retries keep the original plan,
 versions and completed artifacts, reuse accepted EAS builds, and skip confirmed
 publications, deployments and submissions. Phone/Wear builds still require both
