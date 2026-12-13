@@ -1,4 +1,4 @@
-# Prepare both platforms on master and keep manual branch previews isolated.
+# Use the release toolkit to prepare Android and iOS on master and isolate manual branch previews.
 name: Development
 on:
   push: { branches: [master] }
@@ -11,6 +11,6 @@ permissions: { contents: read }
 jobs:
   development:
     permissions: { contents: read, deployments: write }
-    uses: darkmachines-net/expo-release-template/.github/workflows/development.yml@911463467ce97eb5b026c05319a0e6be1ccd2f8b
+    uses: darkmachines-net/expo-release-template/.github/workflows/development.yml@e4ad59b23cb4dd9faa0dd1e3dae56412660297a8
     with: { operation: '${{ inputs.operation || ''build'' }}', platform: '${{ inputs.platform || ''android'' }}', source: '${{ inputs.source }}' }
     secrets: inherit

@@ -1,4 +1,4 @@
-# Manually authorize a pinned beta, a tested production promotion or a documented override.
+# Authorize manual beta and production delivery for phone, Wear and iOS through the pinned toolkit.
 name: Release
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
 permissions: { actions: read, contents: write, deployments: write, packages: write, id-token: write }
 jobs:
   release:
-    uses: darkmachines-net/expo-release-template/.github/workflows/release.yml@911463467ce97eb5b026c05319a0e6be1ccd2f8b
+    uses: darkmachines-net/expo-release-template/.github/workflows/release.yml@e4ad59b23cb4dd9faa0dd1e3dae56412660297a8
     with:
       profile: ${{ inputs.profile }}
       beta_run_id: ${{ inputs.beta_run_id }}

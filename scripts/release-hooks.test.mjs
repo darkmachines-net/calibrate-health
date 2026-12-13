@@ -1,4 +1,4 @@
-/** @file Verify submission history, metadata stamping, native compatibility, destination isolation, and matching toolkit pins. */
+/** @file Verify phone, Wear and iOS delivery decisions, version stamping, native compatibility, destinations and toolkit pins. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -139,21 +139,48 @@ test('both GCP profiles require the same locked infrastructure and a separate ap
   assert.equal(workflow.permissions['id-token'], 'write');
 });
 
-test('infrastructure-only releases check drift without bumping versions or deploying unchanged apps', () => {
+/** Model a delivered native release with separate phone and Wear receipts for the shared Android runtime. */
+function submittedRelease(profile) {
   const value = { ...config, mobile: { ...config.mobile, platforms: ['android', 'ios'] } };
   const fingerprints = { android: 'android-native', ios: 'ios-native' };
   const observation = { family: 'native-family', server: 'server-source', js: { android: 'android-js', ios: 'ios-js' },
     fingerprints: { beta: fingerprints, production: fingerprints } };
-  const versions = { mobile: config.mobile.versionFloor, server: config.server.versionFloor };
-  const runtime = versions.mobile.split('.')[0];
+  const versions = { mobile: '6.0.0', server: config.server.versionFloor };
+  const history = { mobile: { version: versions.mobile, family: observation.family, pairCodeFloor: 32 },
+    server: { version: versions.server }, baselines: {} };
+  history.baselines[`${profile}/deploy/server`] = { input: observation.server };
+  for (const { id, platform } of config.mobile.targets) {
+    const binary = { run: '123', build: 'a'.repeat(40), runtime: '6', fingerprint: fingerprints[platform] };
+    history.baselines[`${profile}/build/${id}`] = binary;
+    history.baselines[`${profile}/submit/${id}`] = { ...binary };
+    history.baselines[`${profile}/js/${platform}`] = { input: observation.js[platform] };
+  }
+  return { value, observation, versions, history };
+}
+
+test('each unsubmitted target requires a fresh code pair and server diagnostics even with unchanged inputs', () => {
   for (const profile of Object.keys(config.profiles)) {
-    const history = { mobile: { version: versions.mobile, family: observation.family },
-      server: { version: versions.server }, baselines: {} };
-    history.baselines[`${profile}/deploy/server`] = { input: observation.server };
-    for (const target of config.mobile.targets) {
-      history.baselines[`${profile}/build/${target.id}`] = { runtime, fingerprint: fingerprints[target.platform] };
-      history.baselines[`${profile}/js/${target.platform}`] = { input: observation.js[target.platform] };
+    for (const { id } of config.mobile.targets) {
+      const { value, observation, history } = submittedRelease(profile);
+      delete history.baselines[`${profile}/submit/${id}`];
+      const plan = selectRelease(value, profile, observation, history);
+      assert.equal(plan.native, true, `Missing ${profile} submission for ${id}`);
+      assert.equal(plan.server, true);
+      assert.equal(plan.versions.mobile, '6.1.0');
+      assert.equal(plan.runtime, '6');
+      assert.deepEqual(plan.pair, [33, 34]);
+      assert.deepEqual(plan.ota, ['android', 'ios']);
+      for (const target of config.mobile.targets) {
+        assert.ok(plan.operations.includes(`${profile}/build/${target.id}`));
+        assert.ok(plan.operations.includes(`${profile}/submit/${target.id}`));
+      }
     }
+  }
+});
+
+test('infrastructure-only releases check drift without bumping versions or deploying unchanged apps', () => {
+  for (const profile of Object.keys(config.profiles)) {
+    const { value, observation, versions, history } = submittedRelease(profile);
     for (const state of ['pending', 'failure', 'success']) {
       history.baselines[`${profile}/apply/terraform`] = { state };
       const plan = selectRelease(value, profile, observation, history);
