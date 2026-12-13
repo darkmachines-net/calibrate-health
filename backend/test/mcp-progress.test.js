@@ -142,9 +142,7 @@ test('MCP weight snapshot excludes future rows and returns the canonical trend i
   const database = {
     ...planningDelegates({ user: { weight_unit: 'LB' } }),
     bodyMetric: {
-      findFirst: async ({ select }) => select?.weight_grams
-        ? { weight_grams: metrics[20].weight_grams }
-        : { date: metrics[20].date },
+      findFirst: async () => metrics[20],
       findMany: async () => metrics
     }
   };
@@ -179,9 +177,7 @@ test('MCP weight snapshot nulls the pace when evidence is outdated and clamps th
   const database = {
     ...planningDelegates(),
     bodyMetric: {
-      findFirst: async ({ select }) => select?.weight_grams
-        ? { weight_grams: oldMetric.weight_grams }
-        : { date: oldMetric.date },
+      findFirst: async () => oldMetric,
       findMany: async () => [oldMetric]
     }
   };

@@ -61,25 +61,25 @@ export type StoredCaloriePlanningSnapshot = {
   projection: GoalProjection | null;
 };
 
-/** Resolve one internally consistent calorie-planning snapshot inside an existing transaction. */
+/** Read only the profile fields retained as planning evidence. */
+export function readPlanningProfile(database: PlanningDatabase, userId: number) {
+  return database.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true, timezone: true, date_of_birth: true, sex: true, height_mm: true,
+      activity_level: true, weight_unit: true, height_unit: true
+    }
+  });
+}
+
+/** Resolve a snapshot, accepting a profile already read in this transaction before any profile changes. */
 export async function buildStoredCaloriePlanningSnapshot(
   database: PlanningDatabase,
   userId: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  profile?: StoredCaloriePlanningSnapshot['user']
 ): Promise<StoredCaloriePlanningSnapshot | null> {
-  const user = await database.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      timezone: true,
-      date_of_birth: true,
-      sex: true,
-      height_mm: true,
-      activity_level: true,
-      weight_unit: true,
-      height_unit: true
-    }
-  });
+  const user = profile?.id === userId ? profile : await readPlanningProfile(database, userId);
   if (!user) return null;
 
   const localToday = localDateInTimeZone(now, user.timezone);

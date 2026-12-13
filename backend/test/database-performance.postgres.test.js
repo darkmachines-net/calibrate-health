@@ -53,7 +53,7 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
       sample = undefined;
       t.diagnostic(JSON.stringify({ name, statements, rows, transactionMs, elapsedMs: performance.now() - start }));
       assert.ok(statements > 0 && statements <= budget, name + ' statements: ' + statements);
-      return { value, rows };
+      return { value, rows, statements };
     }
     const user = await db.user.create({ data: {
       email: 'perf@synthetic.invalid', password_hash: 'synthetic', timezone: 'UTC', created_at: new Date('2020-01-01Z')
@@ -67,6 +67,18 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     const month = await measure('calendar', () => getEffectiveFoodDayRange(user.id, at(1), at(30), at(31)), 5);
     assert.equal(month.value.length, 30);
     assert.equal(month.rows, 31);
+
+    // Each transaction needs a fresh guard even when it observes the same account.
+    const { lockCaloriePlanningInputs } = require('../src/services/caloriePlanningLock');
+    const guards = await measure('one guard per transaction', async () => {
+      for (let i = 0; i < 2; i++) {
+        await db.$transaction(async tx => {
+          await lockCaloriePlanningInputs(tx, user.id);
+          await lockCaloriePlanningInputs(tx, user.id);
+        });
+      }
+    }, 6);
+    assert.equal(guards.statements, 6); // BEGIN, guard, COMMIT for each transaction.
 
     // Invoke the same final route handlers used by HTTP, without network or auth overhead.
     async function request(router, method, route, { query = {}, body = {}, headers = {} } = {}) {
