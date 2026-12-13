@@ -1,4 +1,4 @@
-/** @file Regression coverage for public Legal Content: Expo web public legal content. */
+/** @file Verify the public privacy, delayed deletion and contact instructions for hosted and self-hosted users. */
 
 import {
     ACCOUNT_DELETION_SECTIONS,
@@ -25,6 +25,9 @@ describe('Expo web public legal content', () => {
         const mailto = decodeURIComponent(buildAccountDeletionRequestMailto());
 
         expect(deletionCopy).toContain('within 7 days');
+        expect(deletionCopy).toContain('Google');
+        expect(deletionCopy).toContain('retries automatically');
+        expect(deletionCopy).not.toMatch(/Apple|deletion .* is immediate/i);
         expect(deletionCopy).toContain('within 30 days');
         expect(deletionCopy).toContain('Never send your password by email');
         expect(deletionCopy).toContain('self-hosted instance');

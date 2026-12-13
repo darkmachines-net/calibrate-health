@@ -1,4 +1,4 @@
-/** @file Exercise Firebase credential lifecycle and SQL revocation using only synthetic accounts in owned loopback emulators. */
+/** @file Exercise Firebase credential lifecycle and durable deletion across interruptions, races and SQL revocation using only synthetic accounts in owned loopback emulators. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
@@ -165,17 +165,175 @@ test('Firebase authority preserves account bindings and revokes every credential
       assert.equal(await racing.verify(user.id, password), null);
       assert.equal(typeof await authority.verify(user.id, password), 'number');
     });
-    await t.test('failed provider deletion leaves durable revoked intent and retries complete both stores', async () => {
+    await t.test('upgrade, aborted migration and older writers preserve populated 0047 deletion intent', async () => {
+      const client = await admin.connect();
+      const apply = name => client.query(require('node:fs').readFileSync(
+        require('node:path').join(__dirname, '../prisma/migrations', name, 'migration.sql'), 'utf8'
+      ));
+      try {
+        await client.query('BEGIN');
+        await client.query(`CREATE SCHEMA "${schema}_upgrade"`);
+        await client.query(`SET LOCAL search_path TO "${schema}_upgrade"`);
+        await client.query('CREATE TABLE "User" (id INT PRIMARY KEY, password_hash TEXT NOT NULL)');
+        await apply('0045_firebase_identity_foundation');
+        await apply('0047_firebase_security_reconciliation');
+        await client.query(`
+          INSERT INTO "User" VALUES (1, 'synthetic'), (2, 'synthetic'), (3, 'synthetic');
+          INSERT INTO "FirebaseIdentity" (user_id, installation_id, source_id, project_id, uid, deletion_pending_at)
+            VALUES (1, 'test', 'test', 'demo-calibrate', 'active', NULL),
+                   (2, 'test', 'test', 'demo-calibrate', 'pending', '2026-01-01');
+        `);
+        const legacy = 'SELECT user_id, uid, deletion_pending_at FROM "FirebaseIdentity" ORDER BY user_id';
+        const before = (await client.query(legacy)).rows;
+        await client.query('SAVEPOINT upgrade');
+        await apply('0050_account_deletion_receipts');
+        await client.query('ROLLBACK TO upgrade');
+        assert.deepEqual((await client.query(legacy)).rows, before);
+        await apply('0050_account_deletion_receipts');
+        assert.deepEqual((await client.query(legacy)).rows, before);
+        // Roll back the application image while keeping the additive schema and exercise its original SQL shape.
+        await client.query(`INSERT INTO "FirebaseIdentity" (user_id, installation_id, source_id, project_id, uid)
+          VALUES (3, 'test', 'test', 'demo-calibrate', 'legacy')`);
+        const rows = (await client.query('SELECT * FROM "FirebaseIdentity" ORDER BY user_id')).rows;
+        assert.equal(new Set(rows.map(row => row.deletion_operation_id)).size, 3);
+        assert.ok(rows.every(row => row.deletion_attempt === 0 && row.deletion_last_attempt_at === null));
+        assert.deepEqual((await client.query(legacy)).rows.slice(0, 2), before);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+
+    const worker = deleteUser => new FirebaseAuthority({ getUser: uid => auth.getUser(uid), deleteUser }, prisma, settings).deletions;
+    const makeDue = user => prisma.firebaseIdentity.update({
+      where: { user_id: user.id }, data: { deletion_last_attempt_at: new Date(0) }
+    });
+    const identityOf = user => prisma.firebaseIdentity.findUniqueOrThrow({ where: { user_id: user.id } });
+    const receiptCount = row => prisma.accountDeletionReceipt.count({ where: { operation_id: row.deletion_operation_id } });
+    const failed = worker(async () => { throw new Error('synthetic outage'); });
+
+    await t.test('mismatch, stale generation, expired proof and provider read outage never start deletion', async () => {
+      const user = await create();
+      const other = await create();
+      const proof = await authority.verifyPasswordProof(user.id, password);
+      for (const mismatch of [{ userId: other.id }, { uid: other.uid }, { projectId: 'demo-other' }, { authTime: proof.authTime - 120 }]) {
+        assert.equal(await authority.deletions.request(user.id, { ...proof, ...mismatch }), 'rejected');
+      }
+      const offline = new FirebaseAuthority({ getUser: async () => { throw new Error('offline'); } }, prisma, settings);
+      await assert.rejects(offline.deletions.request(user.id, proof), /offline/);
+      assert.equal(await firebaseSessionAllowed(user.id), true);
+      await authority.changePassword(user.id, replacement);
+      assert.equal(await authority.deletions.request(user.id, proof), 'rejected');
+      assert.equal((await identityOf(user)).deletion_pending_at, null);
+      assert.ok(await auth.getUser(user.uid));
+      assert.ok(await auth.getUser(other.uid));
+    });
+
+    await t.test('acceptance wins once, denies all credentials and survives restart and duplicate workers', async () => {
       const user = await create();
       await credentials(user);
-      const failing = new FirebaseAuthority({ deleteUser: async () => { throw new Error('synthetic outage'); } }, prisma, settings);
-      await assert.rejects(failing.deleteAccount(user.id), CredentialProviderUnavailable);
-      assert.ok((await prisma.firebaseIdentity.findUnique({ where: { user_id: user.id } })).deletion_pending_at);
+      await prisma.accountActionToken.create({ data: {
+        user_id: user.id, token_hash: randomUUID(), purpose: 'PASSWORD_RESET', expires_at: future
+      } });
+      const proof = await authority.verifyPasswordProof(user.id, password);
+      const requests = await Promise.all([failed.request(user.id, proof), failed.request(user.id, proof)]);
+      assert.deepEqual(requests.sort(), ['pending', 'rejected']);
+      const row = await identityOf(user);
+      assert.ok(row.deletion_pending_at);
+      assert.equal(await receiptCount(row), 0);
       await revoked(user);
+      assert.equal(await prisma.accountActionToken.count({ where: { user_id: user.id } }), 0);
+      assert.equal(await firebaseSessionAllowed(user.id), false);
       assert.equal(await authority.verify(user.id, password), null);
-      await authority.retryDeletions();
+      assert.equal(await authority.sendEmail(user.id, 'PASSWORD_RESET'), false);
+      await assert.rejects(authority.changePassword(user.id, replacement), CredentialProviderUnavailable);
+      assert.equal(await firebaseSessionAllowed(user.id), false);
+      await makeDue(user);
+      const restarted = new FirebaseAuthority(auth, prisma, settings);
+      await Promise.all([authority.deletions.retry(), restarted.deletions.retry()]);
       assert.equal(await prisma.user.count({ where: { id: user.id } }), 0);
       await assert.rejects(auth.getUser(user.uid), error => error.code === 'auth/user-not-found');
+      assert.equal(await receiptCount(row), 1);
+      assert.equal(await restarted.deletions.request(user.id, proof), 'rejected');
+    });
+
+    await t.test('lost provider acknowledgement then receipt failure rolls back SQL until a confirmed retry', async () => {
+      const user = await create();
+      const proof = await authority.verifyPasswordProof(user.id, password);
+      const lost = worker(async uid => { await auth.deleteUser(uid); throw new Error('connection lost'); });
+      assert.equal(await lost.request(user.id, proof), 'pending');
+      const row = await identityOf(user);
+      assert.ok(row.deletion_pending_at);
+      // Force a write failure after the account cascade in this isolated test schema.
+      await prisma.$executeRawUnsafe('ALTER TABLE "AccountDeletionReceipt" ADD CONSTRAINT test_failure CHECK (false) NOT VALID');
+      try {
+        await makeDue(user);
+        await authority.deletions.retry();
+        assert.equal(await receiptCount(row), 0);
+        assert.ok((await identityOf(user)).deletion_pending_at);
+      } finally {
+        await prisma.$executeRawUnsafe('ALTER TABLE "AccountDeletionReceipt" DROP CONSTRAINT test_failure');
+      }
+      await makeDue(user);
+      await authority.deletions.retry();
+      assert.equal(await receiptCount(row), 1);
+      assert.equal(await prisma.user.count({ where: { id: user.id } }), 0);
+    });
+
+    await t.test('superseded provider completion cannot finalize the replacement attempt', async () => {
+      const user = await create();
+      const proof = await authority.verifyPasswordProof(user.id, password);
+      const late = worker(async uid => {
+        await auth.deleteUser(uid);
+        await makeDue(user);
+        await failed.retry();
+      });
+      assert.equal(await late.request(user.id, proof), 'pending');
+      const row = await identityOf(user);
+      assert.equal(row.deletion_attempt, 2);
+      assert.equal(await receiptCount(row), 0);
+      await makeDue(user);
+      await authority.deletions.retry();
+      assert.equal(await receiptCount(row), 1);
+    });
+
+    await t.test('completion leaves an anonymous receipt and failed registration needs no user proof', async () => {
+      const user = await create();
+      const row = await identityOf(user);
+      const proof = await authority.verifyPasswordProof(user.id, password);
+      assert.equal(await authority.deletions.request(user.id, proof), 'completed');
+      const receipt = await prisma.accountDeletionReceipt.findUniqueOrThrow({ where: { operation_id: row.deletion_operation_id } });
+      assert.deepEqual(Object.keys(receipt).sort(), ['completed_at', 'operation_id']);
+      const signup = await create();
+      await authority.deletions.rollbackRegistration(signup.id);
+      assert.equal(await prisma.user.count({ where: { id: signup.id } }), 0);
+    });
+
+    await t.test('persistent failures do not starve later work and diagnostics contain only aggregate counts and age', async () => {
+      let next;
+      for (let i = 0; i < 21; i++) {
+        next = await create();
+        // Mimic an older binary recording intent without attempt metadata.
+        await prisma.firebaseIdentity.update({ where: { user_id: next.id }, data: { deletion_pending_at: new Date(i) } });
+      }
+      const row = await identityOf(next);
+      const mixed = worker(async uid => {
+        if (uid !== next.uid) throw new Error('private ' + uid);
+        await auth.deleteUser(uid);
+      });
+      const warnings = [];
+      const warn = console.warn;
+      console.warn = (...args) => warnings.push(args);
+      try {
+        await mixed.retry();
+        assert.equal(await receiptCount(row), 0);
+        await mixed.retry();
+        assert.equal(await receiptCount(row), 1);
+        assert.equal(warnings[0][1].failures, 20);
+        assert.equal(warnings[0][1].pending, 21);
+        assert.ok(warnings[0][1].oldestPendingMs > 0);
+        assert.doesNotMatch(JSON.stringify(warnings), /private|cal_new_|example.invalid/);
+      } finally { console.warn = warn; }
     });
   } finally {
     if (auth) for (const uid of uids) await auth.deleteUser(uid).catch(() => {});

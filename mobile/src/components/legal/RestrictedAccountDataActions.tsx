@@ -1,5 +1,6 @@
-/** @file Keep exports and password/provider account deletion available while routine health access is restricted. */
+/** @file Keep exports and account deletion and interrupted-request recovery available while routine health access is restricted. */
 
+import { DeletionRecoveryNotice } from '../../account/DeletionRecoveryNotice';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
@@ -29,6 +30,8 @@ export function RestrictedAccountDataActions() {
         user,
         serverUrl,
         clearLocalSession,
+        isCurrentAccount,
+        acknowledgeAccountDeletionCleanupNotice,
         persistAccountDeletionCleanupNotice
     } = useAuth();
     const healthConnect = useHealthConnect();
@@ -50,6 +53,9 @@ export function RestrictedAccountDataActions() {
             if (!credential) return false;
             const accountUserId = user.id;
             await deleteAccountAndClearLocalData(password, {
+                scope: { serverUrl, userId: accountUserId },
+                isCurrentAccount: () => isCurrentAccount(serverUrl, accountUserId),
+                clearCleanupNotice: acknowledgeAccountDeletionCleanupNotice,
                 deleteRemoteAccount: () => api.deleteAccount(credential),
                 discardOfflineChanges: () => clearOfflineOutboxAccountData(serverUrl, accountUserId),
                 clearHealthConnectData: healthConnect.clearAccountData,
@@ -90,6 +96,7 @@ export function RestrictedAccountDataActions() {
 
     return (
         <>
+            {!deleteAccount.isPending && <DeletionRecoveryNotice />}
             <AppSection style={styles.card}>
                 <AppText accessibilityRole="header" aria-level={2} variant="subtitle">Your account data</AppText>
                 <AppText variant="muted">

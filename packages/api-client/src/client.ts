@@ -1,4 +1,4 @@
-/** @file Typed HTTP endpoints, password/provider authentication, session refresh and privacy-safe API error decoding. */
+/** @file Typed HTTP endpoints, password/provider authentication, session refresh, explicit deletion outcomes and privacy-safe API error decoding. */
 
 import type {
     AccountExport,
@@ -213,6 +213,7 @@ type RequestOptions = RequestInit & {
     json?: unknown;
     acceptNotModified?: boolean;
     responseMetadata?: boolean;
+    includeStatus?: boolean;
 };
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -336,6 +337,7 @@ export class CalibrateApiClient {
             json,
             acceptNotModified = false,
             responseMetadata = false,
+            includeStatus = false,
             timeoutMs = this.requestTimeoutMs,
             ...fetchOptions
         } = options;
@@ -447,6 +449,7 @@ export class CalibrateApiClient {
             );
         }
 
+        if (includeStatus) return { status: response.status, body } as T;
         if (response.status === 204) return undefined as T;
         if (responseMetadata) {
             return {
@@ -1249,12 +1252,16 @@ export class CalibrateApiClient {
         return this.request<AccountExport>('/api/user/account/export');
     }
 
-    /** Permanently delete the current account after password or same-account native provider reauthentication. */
-    deleteAccount(credential: string | NativeProviderCredential): Promise<void> {
-        return this.request<void>('/api/user/account', {
+    /** Accept only explicit completion or durable acceptance. Ambiguous gateway responses must never authorize local erasure. */
+    async deleteAccount(credential: string | NativeProviderCredential): Promise<'pending' | 'completed'> {
+        const { status, body } = await this.request<{ status: number; body: unknown }>('/api/user/account', {
             method: 'DELETE',
+            includeStatus: true,
             json: typeof credential === 'string' ? { current_password: credential } : { provider_credential: credential }
         });
+        if (status === 204) return 'completed';
+        if (status === 202 && body && typeof body === 'object' && 'status' in body && body.status === 'pending') return 'pending';
+        throw new Error('Account deletion could not be confirmed.');
     }
 
     /** Registers native push delivery details when the server enables that capability. */

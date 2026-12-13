@@ -1,6 +1,7 @@
-/** @file Account profile, preferences, credentials, export and deletion with password or same-UID provider reauthentication. */
+/** @file Account profile, preferences, credentials, export and deletion with proof-bound acceptance and explicit pending responses. */
 
 import { verifyAccountPassword } from '../services/accountCredentials';
+import type { FirebaseProof } from '../services/firebaseDeletion';
 import { firebaseAuthority } from '../services/firebaseAuthority';
 import { enabledSocialProviders, parseSocialCredential, SocialAuthRejected } from '../services/socialAuth';
 import express from 'express';
@@ -295,40 +296,43 @@ router.delete('/account', async (req, res) => {
   try {
     const dbUser = await prisma.user.findUnique({
       where: { id: user.id },
-      select: { id: true, password_hash: true }
+      select: { id: true, password_hash: true, credential_security_version: true }
     });
     if (!dbUser) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    let version: number | null = null;
+    const authority = firebaseAuthority();
+    let proof: number | FirebaseProof | null = null;
     if (providerCredential) {
       if (!enabledSocialProviders().includes(providerCredential.provider)) {
         return res.status(400).json({ message: 'Provider reauthentication is unavailable.' });
       }
-      const authority = firebaseAuthority();
       const verified = await authority?.authenticateSocial(providerCredential, false, false);
       // An authenticated session plus a different person's valid provider credential never authorizes deletion.
-      if (verified?.userId === user.id) version = verified.version;
+      if (verified?.userId === user.id) proof = verified;
     } else if (currentPassword) {
-      version = await verifyAccountPassword(currentPassword, { ...dbUser, id: user.id });
+      proof = authority
+        ? await authority.verifyPasswordProof(user.id, currentPassword)
+        : await verifyAccountPassword(currentPassword, { ...dbUser, id: user.id });
     }
-    if (version === null) {
+    if (proof === null) {
       return res.status(400).json({ message: providerCredential ? 'Sign in with the account being deleted.' : 'Current password is incorrect' });
     }
 
-    const deleted = await deleteAccountData(user.id);
-    if (!deleted) {
-      return res.status(404).json({ message: 'User not found' });
+    const outcome = await deleteAccountData(user.id, proof);
+    if (outcome === 'rejected') {
+      return res.status(409).json({ message: 'Account authorization changed. Sign in again before deleting.' });
     }
 
     try {
       await destroyRequestSession(req);
     } catch (error) {
-      // The user row and linked sessions are already gone; clearing the browser cookie completes logout.
+      // Acceptance revokes sessions even if the provider still needs a retry.
       logSafeOperationalError('account.session_cleanup', error, res.locals?.requestId, console.warn);
     }
     clearSessionCookie(res);
+    if (outcome === 'pending') return res.status(202).json({ status: 'pending' });
     res.status(204).send();
   } catch (error) {
     if (error instanceof SocialAuthRejected) {

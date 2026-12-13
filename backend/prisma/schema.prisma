@@ -228,9 +228,19 @@ model FirebaseIdentity {
   security_stamp String?
   /// Durable deletion intent; account access stops before provider deletion is retried.
   deletion_pending_at DateTime?
+  /// One immutable binding can be deleted only once. This key survives the cascade in a receipt.
+  deletion_operation_id String @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deletion_attempt Int @default(0)
+  deletion_last_attempt_at DateTime?
   created_at DateTime @default(now())
 
   @@unique([project_id, uid])
+}
+
+/// Independent completion evidence. No foreign key, user identifiers or provider payloads.
+model AccountDeletionReceipt {
+  operation_id String @id @db.Uuid
+  completed_at DateTime @default(now())
 }
 
 enum AccountTokenPurpose {

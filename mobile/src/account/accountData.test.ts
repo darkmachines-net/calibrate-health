@@ -1,6 +1,7 @@
-/** @file Regression coverage for account Data: account export sharing. */
+/** @file Verify export sharing, explicit deletion acceptance, recovery journals and bounded cleanup. */
 
-import type { AccountExport } from '@calibrate/api-client';
+import { ApiError, type AccountExport } from '@calibrate/api-client';
+import { DeletionUnconfirmed, resumeAccountCleanup } from './accountDeletion';
 import {
     canSubmitAccountDeletion,
     deleteAccountAndClearLocalData,
@@ -153,27 +154,74 @@ describe('account deletion confirmation', () => {
         expect(canSubmitAccountDeletion('current-password', 'DELETE')).toBe(false);
     });
 
+    const account = {
+        scope: { serverUrl: 'https://example.invalid', userId: 7 },
+        isCurrentAccount: () => true,
+        clearCleanupNotice: jest.fn(async () => undefined)
+    };
+
+    it.each([new Error('response lost'), new ApiError('Server error', 500, {})])('never wipes data on an ambiguous outcome', async error => {
+        const wipe = jest.fn(async () => undefined);
+        const persistCleanupNotice = jest.fn(async () => undefined);
+        await expect(deleteAccountAndClearLocalData('password', {
+            ...account, deleteRemoteAccount: async () => { throw error; }, persistCleanupNotice,
+            discardOfflineChanges: wipe, clearHealthConnectData: wipe, clearWearData: wipe, clearLocalSession: wipe
+        })).rejects.toThrow(DeletionUnconfirmed);
+        expect(wipe).not.toHaveBeenCalled();
+        expect(persistCleanupNotice).toHaveBeenCalledTimes(1);
+        expect(persistCleanupNotice).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'unknown', scope: account.scope }));
+    });
+
+    it('journals accepted work before cleanup and never clears a replacement session', async () => {
+        const wipe = jest.fn(async () => undefined);
+        const session = jest.fn(async () => undefined);
+        const save = jest.fn(async () => undefined);
+        let current = true;
+        const cleanup = {
+            isCurrentAccount: () => current,
+            discardOfflineChanges: async () => { current = false; },
+            clearHealthConnectData: wipe, clearWearData: wipe, clearLocalSession: session
+        };
+        await deleteAccountAndClearLocalData('password', {
+            ...account, ...cleanup, deleteRemoteAccount: async () => 'pending', persistCleanupNotice: save
+        });
+        expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'pending', resume: true }));
+        expect(session).not.toHaveBeenCalled();
+        const pending = {
+            version: 1 as const, outcome: 'pending' as const, scope: account.scope, resume: true,
+            watchCleanupRequired: false, appDataCleanupRequired: false, credentialCleanupRequired: false
+        };
+        current = true;
+        const result = await resumeAccountCleanup(pending, { ...cleanup, discardOfflineChanges: wipe });
+        expect(result.outcome).toBe('pending');
+        expect(result.resume).toBeUndefined();
+        expect(session).toHaveBeenCalledTimes(1);
+    });
+
     it('clears queued data before the local session after server-confirmed deletion', async () => {
         const events: string[] = [];
         await deleteAccountAndClearLocalData('current-password', {
-            deleteRemoteAccount: async (password) => { events.push(`remote:${password}`); },
+            ...account,
+            deleteRemoteAccount: async (password) => { events.push(`remote:${password}`); return 'completed'; },
             discardOfflineChanges: async () => { events.push('offline'); },
             clearHealthConnectData: async () => { events.push('health'); },
             clearWearData: async () => { events.push('wear'); },
             persistCleanupNotice: async () => { events.push('notice'); },
             clearLocalSession: async () => { events.push('session'); }
         });
-        expect(events.slice(0, 4)).toEqual(expect.arrayContaining([
+        expect(events.slice(0, 3)).toEqual(['notice', 'remote:current-password', 'notice']);
+        expect(events).toEqual(expect.arrayContaining([
             'remote:current-password', 'offline', 'health', 'wear'
         ]));
-        expect(events.at(-1)).toBe('session');
+        expect(events.slice(-2)).toEqual(['session', 'notice']);
     });
 
     it('preserves the session when the server rejects deletion', async () => {
         const discardOfflineChanges = jest.fn(async () => undefined);
         const clearLocalSession = jest.fn(async () => undefined);
         await expect(deleteAccountAndClearLocalData('wrong-password', {
-            deleteRemoteAccount: async () => { throw new Error('incorrect password'); },
+            ...account,
+            deleteRemoteAccount: async () => { throw new ApiError('incorrect password', 400, {}); },
             discardOfflineChanges,
             clearHealthConnectData: jest.fn(async () => undefined),
             clearWearData: jest.fn(async () => undefined),
@@ -187,7 +235,8 @@ describe('account deletion confirmation', () => {
     it('still clears credentials if local outbox cleanup fails after account deletion', async () => {
         const clearLocalSession = jest.fn(async () => undefined);
         await expect(deleteAccountAndClearLocalData('current-password', {
-            deleteRemoteAccount: async () => undefined,
+            ...account,
+            deleteRemoteAccount: async () => 'completed',
             discardOfflineChanges: async () => { throw new Error('database cleanup failed'); },
             clearHealthConnectData: async () => undefined,
             clearWearData: async () => undefined,
@@ -201,7 +250,8 @@ describe('account deletion confirmation', () => {
         const events: string[] = [];
         const persistCleanupNotice = jest.fn(async () => undefined);
         await expect(deleteAccountAndClearLocalData('current-password', {
-            deleteRemoteAccount: async () => undefined,
+            ...account,
+            deleteRemoteAccount: async () => 'completed',
             discardOfflineChanges: async () => { events.push('offline'); throw new Error('outbox failed'); },
             clearHealthConnectData: async () => { events.push('health'); throw new Error('health failed'); },
             clearWearData: async () => { events.push('wear'); throw new Error('Paired watch was unreachable. Disconnect Calibrate on the watch.'); },
@@ -220,7 +270,8 @@ describe('account deletion confirmation', () => {
         const events: string[] = [];
         const persistCleanupNotice = jest.fn(async () => undefined);
         await deleteAccountAndClearLocalData('current-password', {
-            deleteRemoteAccount: async () => undefined,
+            ...account,
+            deleteRemoteAccount: async () => 'completed',
             discardOfflineChanges: () => { throw new Error('sync outbox failure'); },
             clearHealthConnectData: async () => { events.push('health'); },
             clearWearData: async () => { events.push('wear'); },
@@ -237,7 +288,8 @@ describe('account deletion confirmation', () => {
     it('persists credential recovery guidance when local-session clearing fails synchronously', async () => {
         const persistCleanupNotice = jest.fn(async () => undefined);
         await expect(deleteAccountAndClearLocalData('current-password', {
-            deleteRemoteAccount: async () => undefined,
+            ...account,
+            deleteRemoteAccount: async () => 'completed',
             discardOfflineChanges: async () => undefined,
             clearHealthConnectData: async () => undefined,
             clearWearData: async () => undefined,

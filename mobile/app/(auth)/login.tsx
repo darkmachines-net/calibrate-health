@@ -1,4 +1,4 @@
-/** @file Native welcome and direct email sign-in with account-deletion cleanup guidance. */
+/** @file Native welcome and direct email sign-in with pending and unconfirmed deletion guidance. */
 
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -6,7 +6,7 @@ import { Link, useLocalSearchParams, type Href } from 'expo-router';
 import { CALIBRATE_PRODUCT_LINKS } from '@calibrate/shared/product';
 import { AppButton } from '../../src/components/AppButton';
 import { AppSection } from '../../src/components/AppSection';
-import { AppNotice } from '../../src/components/AppNotice';
+import { DeletionRecoveryNotice } from '../../src/account/DeletionRecoveryNotice';
 import { AppText } from '../../src/components/AppText';
 import { AuthBrand } from '../../src/components/auth/AuthBrand';
 import { AuthWelcome } from '../../src/components/auth/AuthWelcome';
@@ -14,7 +14,6 @@ import { Screen } from '../../src/components/Screen';
 import { SectionHeader } from '../../src/components/SectionHeader';
 import { TextField } from '../../src/components/TextField';
 import { useAuth } from '../../src/auth/AuthContext';
-import { accountDeletionCleanupGuidance } from '../../src/account/accountDeletionNotice';
 import { authEntryHref, EMAIL_SIGN_IN_METHOD, type AuthEntryParams } from '../../src/auth/authEntryHref';
 import { spacing, useAppTheme } from '../../src/theme';
 import { getAuthActionErrorMessage } from '../../src/errors/presentation';
@@ -34,7 +33,7 @@ function EmailLogin({ params }: { params: AuthEntryParams }) {
     const { colors } = useAppTheme();
     const {
         login, authError,
-        accountDeletionCleanupNotice, acknowledgeAccountDeletionCleanupNotice
+        accountDeletionCleanupNotice
     } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -63,19 +62,7 @@ function EmailLogin({ params }: { params: AuthEntryParams }) {
             </Link>}
             <AuthBrand description="Track food, weight, and progress against a personalized calorie target." />
 
-            {accountDeletionCleanupNotice && (
-                <AppNotice tone="warning" accessibilityLiveRegion="polite" style={[styles.cleanupNotice, { borderColor: colors.warning }]}>
-                    <SectionHeader
-                        title="Account deleted - device cleanup needed"
-                        description={accountDeletionCleanupGuidance(accountDeletionCleanupNotice)}
-                    />
-                    <AppButton
-                        title="I completed these steps"
-                        variant="secondary"
-                        onPress={() => void acknowledgeAccountDeletionCleanupNotice()}
-                    />
-                </AppNotice>
-            )}
+            <DeletionRecoveryNotice />
 
             <AppSection>
                 <SectionHeader title="Sign in" description="Use your Calibrate account." />
@@ -152,9 +139,6 @@ const styles = StyleSheet.create({
         flexGrow: 1,
         width: '100%',
         alignSelf: 'center'
-    },
-    cleanupNotice: {
-        borderWidth: StyleSheet.hairlineWidth
     },
     linkTarget: {
         minHeight: 48,

@@ -1654,8 +1654,23 @@ paths:
                     provider: { type: string, enum: [google.com] }
                     id_token: { type: string, minLength: 1, maxLength: 16384, writeOnly: true }
       responses:
+        '202':
+          description: Deletion accepted and local access revoked. Server cleanup will retry automatically.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [pending] }
         '204':
           description: Account, sessions, and all user-owned data were deleted.
+        '409':
+          description: Authorization changed before acceptance. Reauthenticate before submitting again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '400':
           description: Password or same-account provider reauthentication is missing or incorrect.
           content:

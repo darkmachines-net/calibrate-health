@@ -1,4 +1,4 @@
-/** @file Synthetic provider exchange tests covering UID binding, consent boundaries, token validation and safe failures. */
+/** @file Synthetic provider exchange, verified identity proofs, consent boundaries and safe failures. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
@@ -60,7 +60,9 @@ test('credential parsing rejects unsupported providers and oversize tokens', () 
 });
 test('Google credentials exchange through Firebase and resolve exclusively by project/UID', async () => {
   const { authority, calls } = fixture();
-  assert.deepEqual(await authority.authenticateSocial(google, false, true), { userId: 7, version: 3 });
+  const proof = await authority.authenticateSocial(google, false, true);
+  assert.ok(Number.isFinite(proof.authTime));
+  assert.deepEqual(proof, { userId: 7, version: 3, projectId: settings.projectId, uid: 'provider-uid', authTime: proof.authTime });
   assert.deepEqual(calls.verifications, [['firebase-token', true], ['firebase-token', true]]);
   assert.deepEqual(calls.lookups[0].where, { project_id_uid: { project_id: settings.projectId, uid: 'provider-uid' } });
   const body = calls.requests[0].body;
@@ -79,7 +81,9 @@ test('login never creates an unregistered SQL user and registration never adopts
 });
 test('concurrent same-UID registration can recover a unique conflict', async () => {
   const { authority, calls } = fixture({ identity: null, createError: { code: 'P2002' } });
-  assert.deepEqual(await authority.authenticateSocial(google, true, true), { userId: 8, version: 3 });
+  const proof = await authority.authenticateSocial(google, true, true);
+  assert.ok(Number.isFinite(proof.authTime));
+  assert.deepEqual(proof, { userId: 8, version: 3, projectId: settings.projectId, uid: 'provider-uid', authTime: proof.authTime });
   assert.ok(calls.creates[0].data.legal_acceptances.create.terms_version);
   assert.equal(calls.creates[0].data.firebase_identity.create.uid, 'provider-uid');
 });

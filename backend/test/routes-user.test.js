@@ -1,4 +1,4 @@
-/** @file User route authorization, profile validation, exports and password/same-account-provider deletion regressions. */
+/** @file User route authorization, profile validation, exports and proof forwarding and pending/completed deletion responses. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -453,7 +453,7 @@ test('user route: GET /account/export returns a no-store attachment', async () =
         assert.equal(userId, 7);
         return accountExport;
       },
-      deleteAccountData: async () => false
+      deleteAccountData: async () => 'rejected'
     }
   });
   const handler = getRouteHandler(router, 'get', '/account/export');
@@ -478,7 +478,7 @@ test('user route: DELETE /account requires and verifies the current password', a
       exportAccountData: async () => null,
       deleteAccountData: async () => {
         deleted = true;
-        return true;
+        return 'completed';
       }
     }
   });
@@ -496,6 +496,25 @@ test('user route: DELETE /account requires and verifies the current password', a
   assert.equal(deleted, false);
 });
 
+test('user route: firebase password deletion forwards the verified proof rather than the earlier profile version', async () => {
+  const proof = { userId: 7, version: 42, uid: 'user-7', projectId: 'test', authTime: 123 };
+  let accepted;
+  const router = loadUserRouter({
+    prismaStub: { user: { findUnique: async () => ({ id: 7, credential_security_version: 3, password_hash: '!firebase' }) } },
+    bcryptStub: {},
+    firebaseStub: { firebaseAuthority: () => ({ verifyPasswordProof: async (id, password) => {
+      assert.equal(id, 7);
+      assert.equal(password, 'synthetic');
+      return proof;
+    } }) },
+    accountLifecycleStub: { deleteAccountData: async (id, verified) => { accepted = { id, verified }; return 'completed'; } }
+  });
+  const res = createRes();
+  await getRouteHandler(router, 'delete', '/account')({ user: { id: 7 }, body: { current_password: 'synthetic' } }, res);
+  assert.equal(res.statusCode, 204);
+  assert.deepEqual(accepted, { id: 7, verified: proof });
+});
+
 test('user route: provider deletion requires the current account and does not issue a replacement session', async () => {
   const previousProvider = process.env.AUTH_PROVIDER;
   const previousEnabled = process.env.FIREBASE_SOCIAL_PROVIDERS;
@@ -505,11 +524,12 @@ test('user route: provider deletion requires the current account and does not is
   let verifiedId = 8;
   const exchanges = [];
   try {
+    let outcome = 'completed';
     const router = loadUserRouter({
       prismaStub: { user: { findUnique: async () => ({ id: 7, password_hash: '!firebase' }) } },
       bcryptStub: { compare: async () => { throw new Error('Provider accounts do not need a password'); } },
-      firebaseStub: { firebaseAuthority: () => ({ authenticateSocial: async (...args) => { exchanges.push(args); return { userId: verifiedId, version: 3 }; } }) },
-      accountLifecycleStub: { deleteAccountData: async id => { deleted = id; return true; } }
+      firebaseStub: { firebaseAuthority: () => ({ authenticateSocial: async (...args) => { exchanges.push(args); return { userId: verifiedId, version: 3, uid: 'uid', projectId: 'project', authTime: 123 }; } }) },
+      accountLifecycleStub: { deleteAccountData: async (id, proof) => { deleted = { id, proof }; return outcome; } }
     });
     const handler = getRouteHandler(router, 'delete', '/account');
     const req = { user: { id: 7 }, body: { provider_credential: { provider: 'google.com', id_token: 'synthetic' } } };
@@ -521,7 +541,18 @@ test('user route: provider deletion requires the current account and does not is
     const matching = createRes();
     await handler(req, matching);
     assert.equal(matching.statusCode, 204);
-    assert.equal(deleted, 7);
+    assert.deepEqual(deleted, { id: 7, proof: { userId: 7, version: 3, uid: 'uid', projectId: 'project', authTime: 123 } });
+    outcome = 'pending';
+    const pending = createRes();
+    await handler(req, pending);
+    assert.equal(pending.statusCode, 202);
+    assert.deepEqual(pending.body, { status: 'pending' });
+    assert.ok(pending.clearedCookie);
+    outcome = 'rejected';
+    const stale = createRes();
+    await handler(req, stale);
+    assert.equal(stale.statusCode, 409);
+    assert.ok(!stale.clearedCookie);
     assert.equal(exchanges[0][1], false, 'reauthentication must never register an account');
   } finally {
     if (previousProvider === undefined) delete process.env.AUTH_PROVIDER;
@@ -543,7 +574,7 @@ test('user route: DELETE /account deletes data, destroys the request session, an
       exportAccountData: async () => null,
       deleteAccountData: async (userId) => {
         deletedUserId = userId;
-        return true;
+        return 'completed';
       }
     }
   });

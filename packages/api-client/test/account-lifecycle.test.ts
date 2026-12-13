@@ -1,4 +1,4 @@
-/** @file Regression coverage for account lifecycle: exportAccount requests the versioned authenticated endpoint. */
+/** @file Account export and strict handling of rejected, pending and confirmed account deletion responses. */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -43,9 +43,20 @@ test('deleteAccount sends the current password and accepts an empty 204 response
     const requests: CapturedRequest[] = [];
     const client = createClient(requests);
 
-    await client.deleteAccount('correct-password');
+    assert.equal(await client.deleteAccount('correct-password'), 'completed');
 
     assert.equal(requests[0]?.url, 'https://calibrate.example/api/v1/user/account');
     assert.equal(requests[0]?.init.method, 'DELETE');
     assert.equal(requests[0]?.init.body, JSON.stringify({ current_password: 'correct-password' }));
+});
+
+test('only explicit acceptance permits cleanup before deletion completes', async () => {
+    const request = (status: number, body: string) => new CalibrateApiClient({
+        baseUrl: 'https://calibrate.example',
+        fetchImpl: async () => new Response(body, { status })
+    }).deleteAccount('password');
+    assert.equal(await request(202, '{"status":"pending"}'), 'pending');
+    await assert.rejects(request(200, '<html>gateway</html>'), /could not be confirmed/);
+    await assert.rejects(request(202, ''), /could not be confirmed/);
+    await assert.rejects(request(409, '{}'), { status: 409 });
 });

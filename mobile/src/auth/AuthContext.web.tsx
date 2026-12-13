@@ -1,4 +1,4 @@
-/** @file Auth Context: Browser auth uses the serving backend and its HttpOnly cookie session. */
+/** @file Auth Context: Browser cookie sessions and account-scoped recovery after accepted or interrupted deletion. */
 
 import { hasExplicitLogout, beginExplicitLogout, flushExplicitLogout, finishExplicitLogin } from './logoutIntent.web';
 import { usePendingLogoutRetry } from './usePendingLogoutRetry';
@@ -10,7 +10,8 @@ import type { ClientServerCompatibilityMismatch } from '@calibrate/shared/releas
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '@calibrate/shared/legalVersions';
 import { getDefaultServerUrl, testCalibrateServerConnection } from '../config/server';
 import { getSessionRestoreErrorMessage } from './authErrors';
-import type { AccountDeletionCleanupNotice } from '../account/accountDeletionNotice';
+import { assertAccountDeletionCleanupAcknowledged, useAccountDeletionNotice, type AccountDeletionCleanupNotice } from '../account/accountDeletionNotice';
+import { restoreDeletionNotice } from '../account/restoreDeletionNotice';
 import { cleanupBrowserPushBeforeSessionChange } from '../notifications/browserPush.web';
 import { restoreBrowserDevelopmentSession } from './devAutoLogin';
 import { clearBrowserUserScopedCaches } from '../pwa/cacheIsolation.web';
@@ -37,6 +38,7 @@ type AuthContextValue = {
     register: (email: string, password: string, acceptance: RegistrationLegalAcceptance) => Promise<boolean>;
     logout: () => Promise<void>;
     clearLocalSession: () => Promise<void>;
+    isCurrentAccount: (server: string, userId: number) => boolean;
     recheckClientCompatibility: () => Promise<boolean>;
     persistAccountDeletionCleanupNotice: (notice: AccountDeletionCleanupNotice) => Promise<void>;
     acknowledgeAccountDeletionCleanupNotice: () => Promise<void>;
@@ -48,6 +50,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const queryClient = useQueryClient();
     const [serverUrl] = useState(getDefaultServerUrl);
+    const {
+        accountDeletionCleanupNotice, setAccountDeletionCleanupNotice,
+        persistAccountDeletionCleanupNotice, acknowledgeAccountDeletionCleanupNotice
+    } = useAccountDeletionNotice();
     usePendingLogoutRetry(serverUrl, flushExplicitLogout, () => { if (!accountScopeRef.current) setAuthError(null); });
     const [user, setUser] = useState<UserClientPayload | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -88,8 +94,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, [queryClient, serverUrl]);
 
     const clearSessionWithBrowserCleanup = useCallback(async () => {
-        await cleanupBrowserPushBeforeSessionChange();
-        await clearSession();
+        try { await cleanupBrowserPushBeforeSessionChange(); }
+        finally { await clearSession(); }
     }, [clearSession]);
 
     const api = useMemo(() => new CalibrateApiClient({
@@ -113,6 +119,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let mayRestoreWorkspace = false;
         setIsLoading(true);
         void (async () => {
+            const notice = await restoreDeletionNotice(
+                serverUrl, () => active, clearSessionWithBrowserCleanup,
+                async () => undefined, async () => undefined
+            );
+            if (!active) return null;
+            setAccountDeletionCleanupNotice(notice);
+            if (notice && notice.outcome !== 'unknown') return null;
             if (await hasExplicitLogout(serverUrl)) {
                 await clearSession();
                 await flushExplicitLogout(serverUrl).catch(() => { if (active) setAuthError('Signed out on this device. Server sign-out is pending connection.'); });
@@ -139,7 +152,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (active) setIsLoading(false);
         });
         return () => { active = false; };
-    }, [acceptUser, api, clearSession, queryClient, serverUrl]);
+    }, [acceptUser, api, clearSession, clearSessionWithBrowserCleanup, queryClient, serverUrl, setAccountDeletionCleanupNotice]);
 
     const confirmCurrentServer = useCallback(async (): Promise<boolean> => {
         const result = await testCalibrateServerConnection(serverUrl);
@@ -155,6 +168,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, [queryClient]);
 
     const login = useCallback(async (email: string, password: string) => {
+        assertAccountDeletionCleanupAcknowledged(accountDeletionCleanupNotice);
         await flushExplicitLogout(serverUrl);
         if (!await confirmCurrentServer()) return false;
         const payload = await new CalibrateApiClient({
@@ -166,13 +180,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await clearBrowserUserScopedCaches();
         await acceptUser(payload.user);
         return true;
-    }, [acceptUser, confirmCurrentServer, queryClient, serverUrl]);
+    }, [acceptUser, accountDeletionCleanupNotice, confirmCurrentServer, queryClient, serverUrl]);
 
     const register = useCallback(async (
         email: string,
         password: string,
         acceptance: RegistrationLegalAcceptance
     ) => {
+        assertAccountDeletionCleanupAcknowledged(accountDeletionCleanupNotice);
         await flushExplicitLogout(serverUrl);
         if (!await confirmCurrentServer()) return false;
         const legalAcceptance = requiresHostedLegalAcceptance(serverUrl)
@@ -196,7 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await clearBrowserUserScopedCaches();
         await acceptUser(payload.user);
         return true;
-    }, [acceptUser, confirmCurrentServer, queryClient, serverUrl]);
+    }, [acceptUser, accountDeletionCleanupNotice, confirmCurrentServer, queryClient, serverUrl]);
 
     const logout = useCallback(async () => {
         let intentPersisted = true;
@@ -255,16 +270,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pendingReconnection,
         clientUpgradeRequired: null,
         clientServerIncompatibility: null,
-        accountDeletionCleanupNotice: null,
+        accountDeletionCleanupNotice,
         updateCurrentUser,
         login,
         register,
         logout,
         clearLocalSession: clearSessionWithBrowserCleanup,
         recheckClientCompatibility,
-        persistAccountDeletionCleanupNotice: async () => undefined,
-        acknowledgeAccountDeletionCleanupNotice: async () => undefined
-    }), [updateCurrentUser, api, pendingReconnection, authError, clearSessionWithBrowserCleanup, isLoading, login, logout, recheckClientCompatibility, register, serverUrl, user]);
+        isCurrentAccount: (server, userId) => accountScopeRef.current?.serverUrl === server && accountScopeRef.current.userId === userId,
+        persistAccountDeletionCleanupNotice,
+        acknowledgeAccountDeletionCleanupNotice
+    }), [accountDeletionCleanupNotice, persistAccountDeletionCleanupNotice, acknowledgeAccountDeletionCleanupNotice, updateCurrentUser, api, pendingReconnection, authError, clearSessionWithBrowserCleanup, isLoading, login, logout, recheckClientCompatibility, register, serverUrl, user]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

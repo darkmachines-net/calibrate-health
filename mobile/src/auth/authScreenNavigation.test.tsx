@@ -1,4 +1,4 @@
-/** @file Fixed-backend password/provider auth forms, navigation, legal acceptance and bounded error presentation. */
+/** @file Auth navigation, provider selection and session-independent deletion recovery without implying completion. */
 
 import React from 'react';
 import { Platform } from 'react-native';
@@ -15,7 +15,7 @@ jest.mock('./SocialAuthButtons', () => ({
     SocialAuthButtons: jest.fn(({ onPress, disabled }: { onPress: (provider: string) => void; disabled: boolean }) =>
         require('react').createElement(require('react-native').Button, { title: 'Sign in with Google', disabled, onPress: () => onPress('google.com') }))
 }));
-jest.mock('../account/accountDeletionNotice', () => ({ accountDeletionCleanupGuidance: jest.fn(() => '') }));
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({
     useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 })
@@ -66,6 +66,22 @@ describe('fixed-backend auth screens', () => {
 
     afterEach(() => {
         jest.restoreAllMocks();
+    });
+
+    it.each([
+        ['unknown', 'Deletion could not be confirmed'],
+        ['pending', 'Deletion request accepted']
+    ])('shows %s deletion guidance without requiring sign-in', async (outcome, title) => {
+        const auth = authContextStub();
+        mockUseAuth.mockReturnValue({
+            ...auth,
+            accountDeletionCleanupNotice: { version: 1, outcome }
+        } as unknown as ReturnType<typeof useAuth>);
+        const screen = await render(<LoginScreen />);
+        expect(screen.getByText(title)).toBeTruthy();
+        expect(screen.queryByText('Account deleted')).toBeNull();
+        await fireEvent.press(screen.getByText('I understand'));
+        expect(auth.acknowledgeAccountDeletionCleanupNotice).toHaveBeenCalled();
     });
 
     it('offers native providers on the welcome screen alongside email actions', async () => {

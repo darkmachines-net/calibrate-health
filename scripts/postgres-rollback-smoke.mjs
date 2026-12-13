@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** @file Disposable database rollback rehearsal with explicit migration boundaries and owned cleanup. */
+/** @file Rehearse rollback through the account deletion receipt migration using an immutable baseline and owned resources. */
 
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -36,9 +36,9 @@ export const ROLLBACK_BASE = Object.freeze({
 });
 
 export const ROLLBACK_CANDIDATE = Object.freeze({
-  migrationCount: 49,
-  lastMigration: '0046_daily_calorie_plans',
-  ledgerSha256: 'e041a546e5243957400314a749a092cd268573a0ffe05392cf84c9c297a2594d',
+  migrationCount: 53,
+  lastMigration: '0050_account_deletion_receipts',
+  ledgerSha256: '7f5df2550eab94e5509ca723e1e674194f12ca2abc4bdce6ee8be7c1c1449ce9',
 });
 
 export const ROLLBACK_RESULT_PATH = path.join(
