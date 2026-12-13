@@ -1,4 +1,4 @@
-/** @file Regression coverage for import calorie safety: Lose It weight import and sticky plan review roll back together when review marking fails. */
+/** @file Regression coverage for import calorie safety: Lose It replacement, weight import and sticky plan review roll back together when review marking fails. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -28,6 +28,7 @@ test('Lose It weight import and sticky plan review roll back together when revie
     weightValue: 80
   };
   let stagedWrites = 0;
+  let replacements = 0;
   let committedWrites = 0;
   const prismaStub = {
     $transaction: async (callback) => {
@@ -35,6 +36,10 @@ test('Lose It weight import and sticky plan review roll back together when revie
       const tx = {
         $executeRaw: async () => { planningLocked = true; return 1; },
         user: { findUniqueOrThrow: async () => ({ timezone: 'UTC' }) },
+        foodLog: {
+          deleteMany: async () => { replacements += 1; return { count: 2 }; },
+          createMany: async ({ data }) => { stagedWrites += data.length; return { count: data.length }; }
+        },
         bodyMetric: {
           findMany: async () => { assert.equal(planningLocked, true); return []; },
           createMany: async ({ data }) => {
@@ -57,7 +62,8 @@ test('Lose It weight import and sticky plan review roll back together when revie
   stubModule(paths.database, prismaStub);
   stubModule(paths.importService, {
     parseLoseItExport: () => ({
-      profile: {}, weights: [weight], bodyFat: [], foodLogs: [], warnings: [],
+      profile: {}, weights: [weight], bodyFat: [], warnings: [],
+      foodLogs: [{ ...weight, name: 'Soup', calories: 250, mealPeriod: 'LUNCH', entryTimestamp: weight.localDateValue }],
       foodDayCompletionStatus: 'unavailable'
     }),
     partitionLoseItWeightImportsByAsOfDate: (weights) => ({ eligible: weights, future: [] }),
@@ -79,10 +85,11 @@ test('Lose It weight import and sticky plan review roll back together when revie
     handler({
       user: { id: 7, timezone: 'UTC', weight_unit: 'KG' },
       file: { buffer: Buffer.from('stub') },
-      body: { weight_unit: 'KG', food_conflict_mode: 'MERGE', weight_conflict_mode: 'KEEP', include_body_fat: false }
+      body: { weight_unit: 'KG', food_conflict_mode: 'REPLACE', weight_conflict_mode: 'KEEP', include_body_fat: false }
     }, response),
     /marker failed/
   );
+  assert.equal(replacements, 1);
   assert.equal(stagedWrites, 0);
   assert.equal(committedWrites, 0);
   assert.equal(response.jsonCalled, false);

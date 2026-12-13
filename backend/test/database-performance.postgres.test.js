@@ -150,6 +150,37 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     });
     assert.equal(final.steps, 3000);
 
+    const imports = require('../src/routes/imports').default;
+    const zip = new (require('adm-zip'))();
+    const dateString = date => [date.getUTCMonth() + 1, date.getUTCDate(), date.getUTCFullYear()].join('/');
+    zip.addFile('weights.csv', Buffer.from(['Date,Weight,Last Updated,Deleted',
+      ...Array.from({ length: 250 }, (_, i) => dateString(at(1 - i)) + ',77.5,,')
+    ].join('\n')));
+    zip.addFile('food-logs.csv', Buffer.from('Date,Meal,Name,Calories,Quantity,Units,Deleted\n6/1/2026,Lunch,Soup,300,1,cup,'));
+    zip.addFile('body-fat.csv', Buffer.from('Date,Value\n6/1/2026,20\n5/31/2026,21'));
+    const firstDay = { user_id_date: { user_id: user.id, date: at(1) } };
+    await db.bodyMetric.update({ where: firstDay, data: { body_fat_percent: 19 } });
+    const file = { buffer: zip.toBuffer() };
+    const execute = (mode, weightMode, includeBodyFat = false) => request(imports, 'post', '/loseit/execute', {
+      file, body: { include_body_fat: includeBodyFat, food_conflict_mode: mode, weight_conflict_mode: weightMode, weight_unit: 'KG' }
+    });
+    const imported = await measure('overwrite 250 weights', () => execute('REPLACE', 'OVERWRITE'), 35);
+    assert.equal(imported.value.updatedWeights, 250);
+    assert.equal(imported.value.importedFoodLogs, 1);
+    const preserved = await db.bodyMetric.findUniqueOrThrow({ where: firstDay });
+    assert.equal(preserved.body_fat_percent, 19);
+    assert.equal(preserved.weight_grams, 77500);
+    for (const mode of ['SKIP', 'MERGE']) {
+      const repeated = await measure(mode + ' and keep weights', () => execute(mode, 'KEEP'), 20);
+      assert.equal(repeated.value.skippedFoodLogs, 1);
+      assert.equal(repeated.value.skippedWeights, 250);
+    }
+
+    assert.equal((await execute('MERGE', 'KEEP', true)).updatedBodyFat, 1);
+    assert.equal((await db.bodyMetric.findUniqueOrThrow({ where: firstDay })).body_fat_percent, 19);
+    assert.equal((await execute('MERGE', 'OVERWRITE', true)).updatedBodyFat, 2);
+    assert.equal((await db.bodyMetric.findUniqueOrThrow({ where: firstDay })).body_fat_percent, 20);
+
     const foods = require('../src/routes/myFoods').default;
     await db.myFood.createMany({ data: Array.from({ length: 2000 }, (_, i) => ({
       user_id: user.id, name: 'Food ' + i, serving_size_quantity: 1,
