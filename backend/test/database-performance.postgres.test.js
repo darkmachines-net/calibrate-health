@@ -100,6 +100,11 @@ test('database query budgets', { skip: !process.env.PERFORMANCE_DATABASE_URL, ti
     }), 7);
     assert.equal(trend.value.meta.total_points, 1800);
     assert.ok(trend.rows <= 151);
+    const latest = await measure('bounded prefill', () => request(metrics, 'get', '/', {
+      query: { latest_only: 'true', end: '2026-06-01' }
+    }), 1);
+    assert.equal(latest.rows, 1);
+    assert.equal(latest.value[0].date.getTime(), at(1).getTime());
 
     const { createAndSendScheduledReminders } = require('../src/services/reminderScheduler');
     await db.user.createMany({ data: Array.from({ length: 100 }, (_, i) => ({

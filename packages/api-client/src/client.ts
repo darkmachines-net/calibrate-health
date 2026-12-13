@@ -827,9 +827,12 @@ export class CalibrateApiClient {
         );
     }
 
-    /** Lists recorded body metrics for the current account. */
-    getMetrics(): Promise<MetricEntry[]> {
-        return this.request<MetricEntry[]>('/api/metrics');
+    /** List raw measurements, optionally just the latest on or before an inclusive local date. */
+    getMetrics(params: { latestOnly?: boolean; end?: string } = {}): Promise<MetricEntry[]> {
+        const query = new URLSearchParams();
+        if (params.latestOnly) query.set('latest_only', 'true');
+        if (params.end) query.set('end', params.end);
+        return this.request<MetricEntry[]>(query.size ? '/api/metrics?' + query.toString() : '/api/metrics');
     }
 
     /** Requests trend-enriched metrics; asOf pins the model across pages with explicit start/end dates. */

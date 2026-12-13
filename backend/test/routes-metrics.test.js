@@ -1871,3 +1871,23 @@ test('metrics route: DELETE /:id marks the current plan when deleting the latest
     calorie_plan_review_reason: 'LATEST_WEIGHT_REQUIRED'
   });
 });
+
+test('latest_only takes one dated raw entry and rejects modeled requests', async () => {
+  const handler = getRouteHandler(loadMetricsRouter({ bodyMetric: {
+    findMany: async ({ where, orderBy, take }) => {
+      assert.equal(take, 1);
+      assert.deepEqual(orderBy, { date: 'desc' });
+      assert.equal(formatDateOnly(where.date.lte), '2025-07-02');
+      return [{ id: 4, date: where.date.lte, weight_grams: 72000 }];
+    }
+  } }), 'get', '/');
+  const user = { id: 7, weight_unit: 'KG', timezone: 'UTC' };
+  const res = createRes();
+  await handler({ user, query: { latest_only: 'true', end: '2025-07-02' } }, res);
+  assert.equal(res.body[0].weight, 72);
+  for (const option of ['smoothing', 'include_trend']) {
+    const invalid = createRes();
+    await handler({ user, query: { latest_only: 'true', [option]: 'true' } }, invalid);
+    assert.equal(invalid.statusCode, 400);
+  }
+});

@@ -1,12 +1,14 @@
-/** @file use Tracking Queries: Filters queued tracking mutations to the active account and canonical server namespace. */
+/** @file Project account-scoped offline edits over daily food and bounded weight queries. */
 
 import { useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FoodLogEntry, MetricEntry } from '@calibrate/api-client';
+import type { FoodLogEntry } from '@calibrate/api-client';
+import { getTodayDate } from '../utils/dates';
 import { useAuth } from '../auth/AuthContext';
 import { useOfflineOutbox } from './provider';
 import { createOutboxNamespace, type QueuedMutation } from './queuedMutation';
-import { projectFood, projectMetrics, hasActiveFoodMutation, preserveFoodReceiptIdentities, type LocalEntry } from './trackingProjection';
+import { projectFood, hasActiveFoodMutation, preserveFoodReceiptIdentities, type LocalEntry } from './trackingProjection';
+import { projectDatedMetrics } from './cachedMetrics';
 const EMPTY: QueuedMutation[] = [];
 /** Filters queued tracking mutations to the active account and canonical server namespace. */
 export function useScopedTrackingMutations() {
@@ -34,14 +36,20 @@ export function useTrackingFood(date: string) {
     return { ...query, data, ...(data ? { isPending: false, isLoading: false, dataUpdatedAt: Math.max(1, query.dataUpdatedAt) } : {}) };
 }
 
-/** Loads weight entries while projecting queued edits and canceling stale requests during active mutations. */
-export function useTrackingMetrics(enabled = true) {
-    const { api } = useAuth();
+/** Loads the latest weight through an inclusive local date while projecting queued edits and canceling stale requests during active mutations. */
+export function useTrackingMetrics(enabled = true, date?: string) {
+    const { api, user } = useAuth();
+    const end = date ?? getTodayDate(user?.timezone);
     const mutations = useScopedTrackingMutations();
     const pending = mutations.some(m => m.operation.startsWith('metric.') && m.state !== 'failed');
     const queryClient = useQueryClient();
     useEffect(() => { if (pending) void queryClient.cancelQueries({ queryKey: ['mobile-metrics'] }); }, [pending, queryClient]);
-    const query = useQuery({ queryKey: ['mobile-metrics'], queryFn: () => pending ? Promise.resolve(queryClient.getQueryData<MetricEntry[]>(['mobile-metrics']) ?? []) : api.getMetrics(), enabled: enabled && !pending });
-    const data = useMemo(() => projectMetrics(query.data, mutations), [query.data, mutations]);
+    const query = useQuery({
+        queryKey: ['mobile-metrics', end],
+        queryFn: () => api.getMetrics({ latestOnly: true, end }),
+        enabled: enabled && !pending
+    });
+    const data = useMemo(() => projectDatedMetrics(queryClient, query.data, mutations, end),
+        [queryClient, query.data, mutations, end]);
     return { ...query, data, ...(data ? { isPending: false, isLoading: false, dataUpdatedAt: Math.max(1, query.dataUpdatedAt) } : {}) };
 }

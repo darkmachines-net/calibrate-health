@@ -1298,6 +1298,8 @@ export interface components {
             user_id: number;
             start_weight: number;
             target_weight: number;
+            /** Format: date */
+            reached_local_date?: string | null;
             /** Format: date-time */
             target_date: string | null;
             daily_deficit: number;
@@ -4731,6 +4733,8 @@ export interface operations {
                 /** @description Shared model and freshness anchor across pages. Requires include_trend, start and end, and no named range. */
                 as_of?: string;
                 range?: "week" | "month" | "year" | "all";
+                /** @description Return at most the latest raw measurement through the inclusive end date. Incompatible with smoothing or trend data. */
+                latest_only?: boolean;
                 include_trend?: boolean;
                 /** @description Legacy rolling-average window used only when include_trend is false. */
                 smoothing?: number;

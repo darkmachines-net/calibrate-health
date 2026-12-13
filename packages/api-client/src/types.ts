@@ -807,6 +807,8 @@ export type GoalEntry = {
     completed_on?: string | null;
     maintenance_lower_grams?: number | null;
     maintenance_upper_grams?: number | null;
+    /** First scale milestone. Trend completion is authoritative for the current goal lifecycle. */
+    reached_local_date?: string | null;
     id: number;
     user_id?: number;
     start_weight: number;

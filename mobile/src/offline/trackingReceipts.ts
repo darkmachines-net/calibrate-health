@@ -1,7 +1,8 @@
 /** @file Apply tracking receipts to the in-memory query cache during offline replay. */
 
 import type { QueryClient } from '@tanstack/react-query';
-import type { FoodLogEntry, MetricEntry } from '@calibrate/api-client';
+import type { FoodLogEntry, MetricEntry, TrendMetricsResponse } from '@calibrate/api-client';
+import { cachedPredecessor } from './cachedMetrics';
 import type { QueuedMutation } from './queuedMutation';
 import type { LocalEntry } from './trackingProjection';
 
@@ -23,10 +24,25 @@ export function applyTrackingReceipt(client: QueryClient, mutation: QueuedMutati
             return mutation.operation === 'food.delete' ? [] : [{ ...row, ...result }];
         }));
     } else if (mutation.operation === 'metric.add') {
-        client.setQueryData<MetricEntry[]>(['mobile-metrics'], rows => [
-            ...(rows ?? []).filter(row => row.date.slice(0, 10) !== payload.date), result as MetricEntry
-        ]);
+        const saved = result as MetricEntry;
+        client.setQueryData(['mobile-metrics', payload.date], [saved]);
+        for (const [key, rows] of client.getQueriesData<MetricEntry[]>({ queryKey: ['mobile-metrics'] })) {
+            const end = key[1];
+            if (typeof end !== 'string' || end <= payload.date || !rows) continue;
+            if (!rows.length || rows[0].date.slice(0, 10) <= payload.date) client.setQueryData(key, [saved]);
+        }
     } else if (mutation.operation === 'metric.delete') {
-        client.setQueryData<MetricEntry[]>(['mobile-metrics'], rows => rows?.filter(row => row.id !== result.id));
+        // A later deletion must not recover the just-acknowledged ID from an older trend page.
+        client.setQueriesData<TrendMetricsResponse>({ queryKey: ['mobile-metrics-trend'] }, page => {
+            if (!page?.metrics.some(row => row.id === result.id)) return page;
+            return { ...page, metrics: page.metrics.filter(row => row.id !== result.id) };
+        });
+        for (const [key, rows] of client.getQueriesData<MetricEntry[]>({ queryKey: ['mobile-metrics'] })) {
+            const deleted = rows?.find(row => row.id === result.id);
+            if (!deleted || !rows) continue;
+            const kept = rows.filter(row => row.id !== result.id);
+            const previous = !kept.length && key.length > 1 ? cachedPredecessor(client, deleted.date.slice(0, 10)) : undefined;
+            client.setQueryData(key, previous ? [previous] : kept);
+        }
     }
 }

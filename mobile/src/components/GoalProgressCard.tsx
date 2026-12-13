@@ -110,11 +110,11 @@ export const GoalProgressCard: React.FC<GoalProgressCardProps> = ({
     const goalMode = getGoalModeFromDailyDeficit(goal.daily_deficit);
     const isMaintenance = goalMode === 'maintain';
     const planIsAvailable = goal.plan_status === 'available' && !weightChangePending;
-    const reachedDate = getGoalReachedDate({
+    const reachedDate = goal.reached_local_date === undefined ? getGoalReachedDate({
         goal,
         metrics: metrics ?? (latestMetric ? [latestMetric] : []),
         timezone: user?.timezone
-    });
+    }) : goal.reached_local_date;
     const serverProjection = goal.projection;
     const hasReachedGoal = !useTrendCompletion && planIsAvailable && serverProjection?.status === 'reached';
     const progress = isMaintenance || hasReachedGoal

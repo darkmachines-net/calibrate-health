@@ -154,6 +154,7 @@ test('goals route: GET / returns null when the user has no goal', async () => {
 
 test('goals route: GET / maps stored gram weights into the user unit', async () => {
   const goalRow = {
+    completed_on: null,
     id: 1,
     user_id: 7,
     created_at: new Date('2025-01-01T00:00:00Z'),
@@ -166,6 +167,15 @@ test('goals route: GET / maps stored gram weights into the user unit', async () 
   };
 
   const prismaStub = {
+    bodyMetric: {
+      findFirst: async ({ where, orderBy }) => {
+        if (!where.weight_grams) return { weight_grams: 82000 };
+        assert.equal(where.user_id, 7);
+        assert.deepEqual(where.weight_grams, { lt: 76050 });
+        assert.deepEqual(orderBy, { date: 'asc' });
+        return { date: new Date('2025-02-03Z') };
+      }
+    },
     goal: {
       findFirst: async () => goalRow
     }
@@ -184,6 +194,8 @@ test('goals route: GET / maps stored gram weights into the user unit', async () 
   assert.equal(res.body.user_id, goalRow.user_id);
   assert.equal(res.body.start_weight, 82);
   assert.equal(res.body.target_weight, 76);
+  assert.equal(res.body.reached_local_date, '2025-02-03');
+  assert.equal(res.body.completed_on, null);
   assert.equal(res.body.plan_status, 'available');
   assert.equal(res.body.plan_reason_code, null);
   assert.equal(res.body.projection.status, 'projected');

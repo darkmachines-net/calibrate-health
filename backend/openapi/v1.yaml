@@ -1208,6 +1208,10 @@ paths:
         - name: range
           in: query
           schema: { type: string, enum: [week, month, year, all] }
+        - name: latest_only
+          in: query
+          description: Return at most the latest raw measurement through the inclusive end date. Incompatible with smoothing or trend data.
+          schema: { type: boolean, default: false }
         - name: include_trend
           in: query
           schema: { type: boolean, default: false }
@@ -2035,6 +2039,7 @@ components:
         user_id: { type: integer }
         start_weight: { type: number }
         target_weight: { type: number }
+        reached_local_date: { type: [string, "null"], format: date }
         target_date: { type: [string, 'null'], format: date-time }
         daily_deficit: { type: integer }
         calorie_plan_review_status: { type: string, enum: [CLEAR, REQUIRES_REVIEW] }

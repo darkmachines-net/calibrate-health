@@ -3,11 +3,12 @@
 import { lockCaloriePlanningInputs } from '../services/caloriePlanningLock';
 import { observeCurrentCaloriePlan, retainDailyCaloriePlan } from '../services/dailyCaloriePlans';
 import express from 'express';
+import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 import { goalWire, goalPaceOptions, goalPaceVersion } from '../services/goalPace';
 import { parseLocalDateOnly } from '../utils/date';
 import { parseDailyDeficit } from '../utils/goalDeficit';
-import { gramsToWeight, parseWeightToGrams, type WeightUnit } from '../utils/units';
+import { reachedWeightFilter, gramsToWeight, parseWeightToGrams, type WeightUnit } from '../utils/units';
 import { validateGoalWeightsForDailyDeficit } from '../utils/goalValidation';
 import {
     ClientOperationConflictError,
@@ -16,9 +17,8 @@ import {
     recordSyncChange
 } from '../services/clientOperations';
 import { getAuthenticatedUser, requireAuthenticatedUser } from '../middleware/authenticatedUser';
-import { evaluateCaloriePlan, isPolicyWeight, projectGoalEndDate } from '../../../shared/caloriePolicy';
+import { localDateInTimeZone, evaluateCaloriePlan, isPolicyWeight, projectGoalEndDate } from '../../../shared/caloriePolicy';
 import { buildStoredCaloriePlanningSnapshot, getStoredCaloriePlanningSnapshot, projectionWire } from '../services/caloriePlanning';
-import prisma from '../config/database';
 import { commitGoalChange, getGoalStatusSnapshot } from '../services/maintenanceGoals';
 import { resolveInactiveReminderNotificationsForUser } from '../services/inAppNotifications';
 
@@ -82,10 +82,27 @@ router.patch('/:id/maintenance', (req, res) => saveReviewedGoal(req, res, Number
 router.get('/', async (req, res) => {
     const user = getAuthenticatedUser(req);
     try {
-        const snapshot = await getStoredCaloriePlanningSnapshot(user.id);
-        if (!snapshot) return res.status(404).json({ message: 'User not found' });
-        if (!snapshot.goal) return res.json(null);
-        return res.json(goalWire(snapshot));
+        const current = await prisma.$transaction(async tx => {
+            const snapshot = await buildStoredCaloriePlanningSnapshot(tx, user.id);
+            if (!snapshot) return undefined;
+            const goal = snapshot.goal;
+            if (!goal) return null;
+            // Legacy projections show the first scale milestone. Only the trend can set completed_on.
+            const start = localDateInTimeZone(goal.created_at, snapshot.user.timezone);
+            const reached = goal.daily_deficit && start && snapshot.localToday
+                ? await tx.bodyMetric.findFirst({
+                    where: {
+                        user_id: user.id,
+                        date: { gte: parseLocalDateOnly(start), lte: parseLocalDateOnly(snapshot.localToday) },
+                        weight_grams: reachedWeightFilter(goal.target_weight_grams, snapshot.user.weight_unit, goal.daily_deficit > 0)
+                    },
+                    orderBy: { date: 'asc' },
+                    select: { date: true }
+                }) : null;
+            return { ...goalWire(snapshot), reached_local_date: reached?.date?.toISOString().slice(0, 10) ?? null };
+        }, { isolationLevel: 'RepeatableRead' });
+        if (current === undefined) return res.status(404).json({ message: 'User not found' });
+        return res.json(current);
     } catch {
         return res.status(500).json({ message: 'Server error' });
     }
