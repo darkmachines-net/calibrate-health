@@ -220,6 +220,8 @@ test('myFoods route: GET /library cursors are opaque, filter-bound, and advance 
   await handler({ user: { id: 7 }, query: { limit: '2', cursor: first.body.next_cursor } }, second);
   assert.deepEqual(second.body.items.map((item) => item.id), [3, 1]);
   assert.equal(second.body.next_cursor, null);
+  assert.match(receivedQueries[0].sql, /MAX/);
+  assert.doesNotMatch(receivedQueries[1].sql, /MAX/);
   assert.match(receivedQueries[1].sql, /"id" <= \?/);
   assert.match(receivedQueries[1].sql, /LOWER\("name"\) > \?/);
   assert.match(receivedQueries[1].sql, /OR "is_pinned" = false/);
@@ -248,17 +250,12 @@ test('myFoods route: PATCH /:id/pin validates id and boolean state', async () =>
 
 test('myFoods route: PATCH /:id/pin scopes writes to the authenticated user', async () => {
   let receivedUpdate = null;
-  let receivedRead = null;
   const updated = { id: 12, user_id: 7, name: 'Oats', is_pinned: true };
   const prismaStub = {
     myFood: {
-      updateMany: async (args) => {
+      updateManyAndReturn: async (args) => {
         receivedUpdate = args;
-        return { count: 1 };
-      },
-      findFirst: async (args) => {
-        receivedRead = args;
-        return updated;
+        return [updated];
       }
     }
   };
@@ -274,13 +271,13 @@ test('myFoods route: PATCH /:id/pin scopes writes to the authenticated user', as
     where: { id: 12, user_id: 7 },
     data: { is_pinned: true }
   });
-  assert.deepEqual(receivedRead, { where: { id: 12, user_id: 7 } });
+
 });
 
 test('myFoods route: PATCH /:id/pin returns the same 404 for missing or other-user items', async () => {
   const prismaStub = {
     myFood: {
-      updateMany: async () => ({ count: 0 })
+      updateManyAndReturn: async () => []
     }
   };
   const router = loadMyFoodsRouter(prismaStub);
@@ -714,9 +711,9 @@ test('myFoods route: PATCH /:id updates an owned food without touching historica
           ? { id: 9, user_id: 7, type: 'FOOD' }
           : { id: 9, user_id: 7, type: 'FOOD', name: 'New oats', calories_per_serving: 190 };
       },
-      updateMany: async (args) => {
+      updateManyAndReturn: async (args) => {
         receivedUpdate = args;
-        return { count: 1 };
+        return [{ id: 9, ...args.data }];
       }
     }
   };
@@ -733,6 +730,7 @@ test('myFoods route: PATCH /:id updates an owned food without touching historica
     where: { id: 9, user_id: 7, type: 'FOOD' },
     data: { name: 'New oats', serving_size_quantity: 1, serving_unit_label: 'bowl', calories_per_serving: 190 }
   });
+  assert.equal(readCount, 1);
   assert.equal('foodLog' in prismaStub, false);
 });
 
@@ -740,7 +738,7 @@ test('myFoods route: PATCH /:id atomically replaces only an owned recipe definit
   let deletedWhere = null;
   let createdRows = null;
   const txStub = {
-    myFood: { updateMany: async () => ({ count: 1 }) },
+    myFood: { updateManyAndReturn: async () => [{ id: 10, type: 'RECIPE' }] },
     recipeIngredient: {
       deleteMany: async ({ where }) => { deletedWhere = where; },
       createMany: async ({ data }) => { createdRows = data; }

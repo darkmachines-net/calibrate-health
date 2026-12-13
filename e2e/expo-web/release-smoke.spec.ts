@@ -244,8 +244,8 @@ async function stubAuthenticatedApi(page: Page, options: AuthenticatedApiOptions
     if (pathname === '/api/v1/food/recent') {
       return fulfillJson(route, { items: [] });
     }
-    if (pathname === '/api/v1/my-foods') {
-      return fulfillJson(route, []);
+    if (pathname === '/api/v1/my-foods/library') {
+      return fulfillJson(route, { items: [], next_cursor: null });
     }
     if (pathname === '/api/v1/food') {
       return fulfillJson(route, options.foodEntries ?? DEFAULT_FOOD_ENTRIES);

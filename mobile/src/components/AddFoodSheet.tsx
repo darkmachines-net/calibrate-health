@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Keyboard, Linking, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MEAL_PERIODS, type MealPeriod } from '@calibrate/shared';
 import type { FoodLogCreatePayload, MyFoodSummary, RecentFoodSummary } from '@calibrate/api-client';
 import { AppActionRow } from './AppActionRow';
@@ -49,6 +49,7 @@ import {
 import { spacing, useAppTheme, type AppTheme } from '../theme';
 import { getSafeActionErrorMessage } from '../errors/presentation';
 import { confirmDiscardChanges } from './confirmDiscardChanges';
+import { getSavedFoodsLibraryQueryKey, SAVED_FOODS_LIBRARY_PAGE_SIZE } from '../savedFoods/queryKeys';
 import { getCachedSavedFoods } from '../savedFoods/cachedFoods';
 import { ASYNC_RESOURCE_STATES, type AsyncResourceState } from '../asyncState/resolveAsyncState';
 
@@ -202,20 +203,32 @@ export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
         queryFn: () => api.searchFood(requestedQuery),
         enabled: visible && mode === 'search' && requestedQuery.length >= MINIMUM_SEARCH_LENGTH
     });
-    const myFoodsQuery = useQuery({
-        queryKey: ['mobile-my-foods'],
-        queryFn: () => api.getMyFoods(),
-        enabled: visible && mode === 'search'
+    const myFoodsQuery = useInfiniteQuery({
+        queryKey: getSavedFoodsLibraryQueryKey(requestedQuery, 'ALL'),
+        queryFn: ({ pageParam }) => api.getMyFoodsLibrary({
+            q: requestedQuery || undefined,
+            cursor: pageParam,
+            limit: SAVED_FOODS_LIBRARY_PAGE_SIZE
+        }),
+        initialPageParam: undefined as string | undefined,
+        getNextPageParam: page => page.next_cursor ?? undefined,
+        enabled: visible && mode === 'search' && isOnline
     });
     const recentFoodsState = useAsyncResourceState(recentFoodsQuery, (data) => data.items.length === 0);
     const providerSearchState = useAsyncResourceState(providerSearchQuery, (data) => data.items.length === 0);
-    const savedFoods = useMemo(() => isOnline
-        ? myFoodsQuery.data ?? []
-        : getCachedSavedFoods(queryClient, myFoodsQuery.data, myFoodsQuery.dataUpdatedAt),
-    [isOnline, myFoodsQuery.data, myFoodsQuery.dataUpdatedAt, queryClient]);
+    const pages = myFoodsQuery.data;
+    const savedFoods = useMemo(() => {
+        const loaded = pages?.pages.flatMap(page => page.items);
+        const foods = isOnline ? loaded ?? [] : getCachedSavedFoods(queryClient, undefined, 0);
+        const byId = new Map(foods.map(food => [food.id, food]));
+        for (const linked of recentFoodsQuery.data?.saved_foods ?? []) {
+            if (!byId.has(linked.id)) byId.set(linked.id, linked);
+        }
+        return [...byId.values()];
+    }, [isOnline, pages, recentFoodsQuery.data, queryClient]);
     const myFoodsState = useAsyncResourceState({
         ...myFoodsQuery,
-        data: savedFoods.length > 0 ? savedFoods : myFoodsQuery.data,
+        data: savedFoods.length > 0 || pages ? savedFoods : undefined,
         dataUpdatedAt: savedFoods.length > 0 ? Math.max(1, myFoodsQuery.dataUpdatedAt) : myFoodsQuery.dataUpdatedAt
     }, (data) => data.length === 0);
 
@@ -327,10 +340,10 @@ export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
         const recentFoods = recentData?.items ?? [];
         const createRecentRow = (item: RecentFoodSummary): FoodBrowseRow => {
             const currentMyFood = savedFoods.find((savedFood) => savedFood.id === item.my_food_id);
-            const isReady = isRecentFoodSelectionReady(item, currentMyFood, myFoodsQuery.isSuccess);
-            const unavailableMessage = myFoodsQuery.isError
+            const isReady = isRecentFoodSelectionReady(item, currentMyFood, recentData?.saved_foods !== undefined);
+            const unavailableMessage = isOnline
                 ? 'Saved food could not be loaded.'
-                : 'Loading saved food...';
+                : 'Connect to load this saved food.';
             return {
                 kind: 'selection',
                 key: `recent:${item.id}`,
@@ -378,8 +391,8 @@ export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
         })));
         return rows;
     }, [
-        myFoodsQuery.isError,
-        myFoodsQuery.isSuccess,
+        isOnline,
+        recentData?.saved_foods,
         normalizedQuery,
         providerResults,
         recentData?.items,
@@ -588,10 +601,20 @@ export const AddFoodSheet: React.FC<AddFoodSheetProps> = ({
     }
 
     function renderSearchFooter() {
-        if (!activeAttribution && !isSearchLoading) return null;
+        const more = requestedQuery && requestedQuery === normalizedQuery && myFoodsQuery.hasNextPage;
+        if (!activeAttribution && !isSearchLoading && !more && isOnline) return null;
         return (
             <View style={styles.listFooter}>
                 {isSearchLoading && searchRows.length > 0 && <AppText variant="muted">Updating results...</AppText>}
+                {more && isOnline && (
+                    <AppButton
+                        title={myFoodsQuery.isFetchNextPageError ? 'Retry saved foods' : 'More saved foods'}
+                        variant="secondary"
+                        disabled={myFoodsQuery.isFetchingNextPage}
+                        onPress={() => void myFoodsQuery.fetchNextPage()}
+                    />
+                )}
+                {!isOnline && <AppText variant="muted">Offline - connect to search all foods.</AppText>}
                 {activeAttribution && renderProviderAttribution(activeAttribution)}
             </View>
         );

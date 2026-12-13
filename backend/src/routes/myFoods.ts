@@ -109,16 +109,10 @@ router.patch('/:id/pin', async (req, res) => {
     }
 
     try {
-        // updateMany keeps ownership in the write predicate and does not reveal another user's item.
-        const result = await prisma.myFood.updateMany({
+        const [updated] = await prisma.myFood.updateManyAndReturn({
             where: { id, user_id: user.id },
             data: { is_pinned: req.body.is_pinned }
         });
-        if (result.count === 0) {
-            return res.status(404).json({ message: 'My food not found' });
-        }
-
-        const updated = await prisma.myFood.findFirst({ where: { id, user_id: user.id } });
         if (!updated) {
             return res.status(404).json({ message: 'My food not found' });
         }
@@ -546,13 +540,13 @@ router.patch('/:id', async (req, res) => {
     if (!servingUnitLabel) return res.status(400).json({ message: 'Invalid serving unit label' });
 
     try {
-        const existing = await prisma.myFood.findFirst({ where: { id, user_id: user.id } });
+        const existing = await prisma.myFood.findFirst({ where: { id, user_id: user.id }, select: { type: true } });
         if (!existing) return res.status(404).json({ message: 'My food not found' });
 
         if (existing.type === 'FOOD') {
             const caloriesPerServing = parseNonNegativeNumber(req.body?.calories_per_serving);
             if (caloriesPerServing === null) return res.status(400).json({ message: 'Invalid calories per serving' });
-            const result = await prisma.myFood.updateMany({
+            const [updated] = await prisma.myFood.updateManyAndReturn({
                 where: { id, user_id: user.id, type: 'FOOD' },
                 data: {
                     name,
@@ -561,7 +555,8 @@ router.patch('/:id', async (req, res) => {
                     calories_per_serving: caloriesPerServing
                 }
             });
-            if (result.count === 0) return res.status(404).json({ message: 'My food not found' });
+            if (!updated) return res.status(404).json({ message: 'My food not found' });
+            return res.json(updated);
         } else {
             const yieldServings = parsePositiveNumber(req.body?.yield_servings);
             const ingredientsRaw = req.body?.ingredients;
@@ -573,14 +568,14 @@ router.patch('/:id', async (req, res) => {
             /**
  * Create a recipe from ingredient snapshots. Recipes are stored as immutable snapshots (by design).
  */
-            await prisma.$transaction(async (tx) => {
+            const updated = await prisma.$transaction(async (tx) => {
                 const ingredientRows = await resolveRecipeIngredientRows(
                     tx,
                     user.id,
                     ingredientsRaw as CreateRecipeIngredientInput[]
                 );
                 const recipeTotalCalories = ingredientRows.reduce((sum, row) => sum + row.calories_total_snapshot, 0);
-                const result = await tx.myFood.updateMany({
+                const [recipe] = await tx.myFood.updateManyAndReturn({
                     where: { id, user_id: user.id, type: 'RECIPE' },
                     data: {
                         name,
@@ -591,7 +586,7 @@ router.patch('/:id', async (req, res) => {
                         yield_servings: yieldServings
                     }
                 });
-                if (result.count === 0) throw createHttpError(404, 'My food not found');
+                if (!recipe) throw createHttpError(404, 'My food not found');
                 /**
  * Create a recipe from ingredient snapshots. Recipes are stored as immutable snapshots (by design).
  */
@@ -602,12 +597,10 @@ router.patch('/:id', async (req, res) => {
                 await tx.recipeIngredient.createMany({
                     data: ingredientRows.map((row) => toRecipeIngredientCreateRow(id, row))
                 });
+                return recipe;
             });
+            return res.json(updated);
         }
-
-        const updated = await prisma.myFood.findFirst({ where: { id, user_id: user.id } });
-        if (!updated) return res.status(404).json({ message: 'My food not found' });
-        return res.json(updated);
     } catch (err) {
         /**
  * Create a recipe from ingredient snapshots. Recipes are stored as immutable snapshots (by design).
