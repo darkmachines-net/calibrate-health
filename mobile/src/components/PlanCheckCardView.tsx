@@ -1,4 +1,4 @@
-/** @file Pure responsive tracking-window and weekly-report presentation shared by the app and synthetic previews. */
+/** @file Render Plan check tracking windows and saved weekly reports independently of data fetching and navigation. */
 import { useState } from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import type { PlanCheckResponse, PlanCheckWindow, WeeklyProgressReport } from '@calibrate/api-client';

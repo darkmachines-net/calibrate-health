@@ -10,22 +10,18 @@
       "entry": [
         ".codex/local-environment.setup.mjs",
         "scripts/reset-test-user-onboarding.mjs",
-        "scripts/release-hooks.mjs",
-        "tools/calibration-lab/main.tsx"
+        "scripts/release-hooks.mjs"
       ],
       "project": [
         ".codex/**/*.mjs",
         "deploy/**/*.{js,mjs,ts}",
         "e2e/**/*.{ts,tsx}",
         "scripts/**/*.{js,cjs,mjs,ts}",
-        "tools/**/*.{js,cjs,mjs,ts,tsx}",
         "*.{js,cjs,mjs,ts}"
       ],
       "ignoreDependencies": [
         "@expo/config-plugins",
         "@expo/fingerprint",
-        "react-dom",
-        "react-native-safe-area-context",
         "expo-updates"
       ],
       "github-actions": true,

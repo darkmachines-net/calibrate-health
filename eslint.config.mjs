@@ -1,4 +1,4 @@
-/** @file ESLint policy for authored JavaScript/TypeScript: correctness, React hooks, and required source documentation. */
+/** @file Enforce source documentation and correctness across the repo, with browser globals scoped to Expo and its tests. */
 
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
@@ -47,10 +47,6 @@ export default defineConfig([
     files: ['e2e/**/*.ts'],
     // Playwright requires a destructured fixture argument even when only testInfo is used.
     rules: { 'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }] },
-  },
-  {
-    files: ['scripts/calibration-lab-screenshots.mjs'],
-    languageOptions: { globals: globals.browser },
   },
   {
     files: ['**/*.{ts,tsx}'],

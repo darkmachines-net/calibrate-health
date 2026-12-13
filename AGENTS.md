@@ -90,7 +90,6 @@ Primary workflows:
 - Windows Android build setup: `npm run native:setup` (add `-- --check` for a read-only prerequisite check)
 - Prepare the worktree stack: `npm run dev:setup`
 - Local dev server: `npm run dev`
-- Synthetic Plan check preview: `npm run dev:calibration-lab`
 - Native Expo dev-client bundler: `npm run dev:native` (`dev:expo` remains an alias, with the Compose stack
   running separately)
 - Hosted development preview: `npm run preview -- --platform android` (publishes the working copy; iOS is also supported).

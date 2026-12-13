@@ -1,4 +1,4 @@
-/** @file Deterministic local-day meal and weight histories for seeded tracking and Plan check previews. */
+/** @file Build deterministic local-day meal and weight histories for the seeded test account. */
 
 import { FoodLogDayOrigin, FoodLogDayStatus, MealPeriod } from '@prisma/client';
 import { formatDateToLocalDateString, normalizeToUtcDateOnly } from '../utils/date';

@@ -73,7 +73,4 @@ query keys refresh eligibility at midnight. The existing calibration query-key p
 retained so food, weight and profile mutations invalidate the new summary consistently.
 
 Run the PlanCheckCard and PlanCheckSummary component tests, Progress browser layout and
-expansion tests, and the UX visual/accessibility gates. `npm run dev:calibration-lab`
-previews the shared summary calculation and card with synthetic tracking histories.
-Edit daily totals and readings in the browser. A null calorie total represents no
-entries. The preview keeps edits local and never changes an account.
+expansion tests, and the UX visual/accessibility gates.
