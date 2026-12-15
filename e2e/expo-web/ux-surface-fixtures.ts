@@ -1,4 +1,4 @@
-/** @file Supply synthetic API contracts and readiness locators for browser accessibility scans. */
+/** @file Supply account-wide sessions and readiness locators for browser accessibility scans. */
 
 import type { Locator, Page, Route } from '@playwright/test';
 import { expect } from './fixtures';
@@ -89,7 +89,6 @@ export async function installAccessibilityApiExtensions(
     },
   ];
   await page.route('**/auth/sessions', (route) => fulfillJson(route, { sessions }));
-  await page.route('**/auth/mobile/sessions', (route) => fulfillJson(route, { sessions }));
   if (surfaceId === 'connected-app-revoke-confirmation') {
     await page.route('**/api/v1/user/connected-apps', (route) => fulfillJson(route, {
       connections: [{

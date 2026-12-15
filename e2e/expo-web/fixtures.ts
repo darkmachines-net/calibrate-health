@@ -1,4 +1,4 @@
-/** @file Provide deterministic browser sessions, goal pace previews and expected API failures for Expo tests. */
+/** @file Seed browser tests with unified sessions, goal pace previews and expected API failures. */
 
 import { PLAN_CHECK_STATUS } from './plan-check.fixture';
 import {
@@ -310,55 +310,6 @@ function getCaloriePlanFixture(state: CaloriePlanFixtureState) {
   };
 }
 
-const CALIBRATION_STATUS_RESPONSE = {
-  generatedAt: '2026-07-18T12:00:00.000Z',
-  inputFingerprint: null,
-  evaluation: {
-    modelVersion: 2,
-    asOfDate: '2026-07-18',
-    weightUnit: 'KG',
-    status: 'not_ready',
-    headline: 'See how your calorie plan is working',
-    summary: 'Keep logging food and weight to build your first pace check.',
-    nextStep: 'Keep following your current plan and log consistently.',
-    historyProgress: {
-      stage: 'pace_check',
-      observedDays: 6,
-      requiredDays: 7,
-      completeFoodDays: 6,
-      requiredCompleteFoodDays: 7,
-      weightSpanDays: 6,
-      requiredWeightSpanDays: 7,
-      weightPoints: 6,
-      requiredWeightPoints: 2,
-      restartedAfterPause: false,
-    },
-    selectedWindowDays: null,
-    dataQuality: {
-      observationDays: 6,
-      completeDays: 6,
-      confidentDays: 6,
-      suspiciousDays: 0,
-      incompleteDays: 0,
-      missingDays: 0,
-      weightPoints: 6,
-      weightSpanDays: 6,
-    },
-    missingCriteria: ['Build at least 7 days of food and weight history.'],
-    assumptions: [],
-    estimates: {
-      averageIntakeKcal: null,
-      observedWeeklyWeightChangeKg: null,
-      targetAdjustmentKcal: null,
-      configuredWeeklyWeightChangeKg: -0.455,
-    },
-    recommendation: null,
-    activityContext: null,
-  },
-  recommendation: null,
-  scheduledChange: null,
-};
-
 const diagnosticsByPage = new WeakMap<Page, FixtureDiagnostics>();
 const RESOURCE_ERROR_STATUS_PATTERN = /status of (\d{3}) \(/;
 
@@ -578,7 +529,6 @@ async function installAuthenticatedApi(
       return route.fulfill({ status: 204 });
     }
     if (pathname === '/auth/sessions') return fulfillJson(route, { sessions: [] });
-    if (pathname === '/auth/mobile/sessions') return fulfillJson(route, { sessions: [] });
     if (pathname === '/api/v1/legal/status') {
       return fulfillJson(route, {
         account_access: { state: 'full', email_verified: true, legal_current: true },
@@ -737,13 +687,6 @@ async function installAuthenticatedApi(
       return fulfillJson(route, { tracking_start_date: '2026-01-01' });
     }
     if (pathname === '/api/v1/plan-check') return fulfillJson(route, PLAN_CHECK_STATUS);
-    if (pathname === '/api/v1/calibration/status') {
-      return fulfillJson(route, {
-        ...CALIBRATION_STATUS_RESPONSE,
-        planStatus: caloriePlan.profile.calorieSummary.planStatus,
-        planReasonCode: caloriePlan.profile.calorieSummary.planReasonCode,
-      });
-    }
     if (pathname === '/api/v1/activity/days') {
       const localDate = url.searchParams.get('start') ?? FROZEN_LOCAL_DATE;
       return fulfillJson(route, {

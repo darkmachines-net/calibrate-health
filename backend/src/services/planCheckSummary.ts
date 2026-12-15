@@ -1,4 +1,4 @@
-/** @file Pure descriptive tracking windows shared with synthetic previews; no persistence or calorie-target decisions. */
+/** @file Summarize tracking windows from local-day records without writing data or adjusting calorie targets. */
 
 import { PLAN_CHECK_WINDOWS, type PlanCheckSummary, type PlanCheckWindow } from '../../../shared/planCheck';
 import { addUtcDays, MS_PER_DAY } from '../utils/date';

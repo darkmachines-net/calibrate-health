@@ -219,8 +219,11 @@ take a target backup, and supply the original account import manifest's `userId`
 pairs plus its installation/source/project IDs. The default dry run rolls back all
 SQL changes. `apply: true` copies food/weight/goal/activity history, reusable foods,
 recipes, target/day state and trends, then restores the source's
-original onboarding completion timestamps. Exact row round trips are checked in
-the same transaction, and sequences only advance after successful validation.
+original onboarding completion timestamps. For snapshots predating migration 0050,
+the copy converts `PENDING` calibration recommendations to `STALE` before comparison
+and insertion. The source snapshot and its digest stay unchanged. Exact row round
+trips are checked against those expected values in the same transaction, and
+sequences only advance after successful validation.
 
 The source stays writable. A short target transaction locks the affected tables;
 different identity mappings, changed profile fields, completed target onboarding,

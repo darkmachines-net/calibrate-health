@@ -1,10 +1,10 @@
-/** @file Plan-check regressions for descriptive windows, stale weight recovery, report history and syncing. */
+/** @file Cover Plan Check windows, saved reports, stale weight recovery and pending offline changes. */
 
 import { cleanup, fireEvent, render } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PlanCheckCard, PlanCheckCardView } from './PlanCheckCard';
 import { planCheckFixture } from '../../test/fixtures/planCheck';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { getTodayDate } from '../utils/dates';
 
 const mockPush = jest.fn();
@@ -12,7 +12,7 @@ let mockPending = false;
 const mockApi = { getPlanCheck: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('../auth/AuthContext', () => ({ useAuth: () => ({ api: mockApi, user: { timezone: 'UTC' } }) }));
-jest.mock('../offline/usePendingCalibrationEvidenceMutation', () => ({ usePendingCalibrationEvidenceMutation: () => mockPending }));
+jest.mock('../offline/usePendingPlanCheckChanges', () => ({ usePendingPlanCheckChanges: () => mockPending }));
 afterEach(async () => { await cleanup(); mockPending = false; jest.clearAllMocks(); });
 
 test('shows every available duration and partial food coverage without target actions', async () => {
@@ -70,7 +70,7 @@ test('a failed refresh labels saved trends while reconnect retries are still run
     mockApi.getPlanCheck.mockRejectedValueOnce(new Error('Refresh unavailable'))
         .mockImplementation(() => new Promise(() => undefined));
     const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0, gcTime: 0 } } });
-    client.setQueryData([...calibrationStatusQueryKey, getTodayDate('UTC')], planCheckFixture());
+    client.setQueryData([...planCheckQueryKey, getTodayDate('UTC')], planCheckFixture());
     try {
         const screen = await render(<QueryClientProvider client={client}><PlanCheckCard /></QueryClientProvider>);
         expect(await screen.findByText("Couldn't refresh plan check")).toBeTruthy();

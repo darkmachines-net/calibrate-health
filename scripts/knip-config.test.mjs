@@ -1,4 +1,4 @@
-/** @file Guards the generated API contract entry, Knip package boundaries, dynamic release entrypoints and ordering after TypeScript validation in the consolidated Build check. */
+/** @file Guard Knip workspace boundaries, dynamic workflow and Expo entries, and dead-code checks in CI. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +28,7 @@ test('Knip models every package boundary in the repository', () => {
   }
 });
 
-test('dynamic workflow, plugin, scenario, and Playwright entry points stay discoverable', () => {
+test('dynamic workflow, plugin and Playwright entry points stay discoverable', () => {
   const rootConfig = knipConfig.workspaces['.'];
   assert.equal(rootConfig['github-actions'], true);
   assert.deepEqual(rootConfig.playwright.config, ['playwright.expo-web.config.ts', 'playwright.ux.config.ts']);
@@ -41,7 +41,6 @@ test('dynamic workflow, plugin, scenario, and Playwright entry points stay disco
     'plugins/withSharedAndroidSigning.js',
     'fingerprint.config.js',
   ]);
-  assert.deepEqual(knipConfig.workspaces.shared.entry, ['calibrationScenarios.ts']);
 });
 
 test('Knip keeps blocking rules and generated/config boundaries explicit', () => {

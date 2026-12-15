@@ -1,9 +1,10 @@
-/** @file Regression coverage for query Invalidation: profile planning query invalidation. */
+/** @file Check that profile changes refresh goal status and every dated Plan Check summary. */
 
 import { invalidateProfilePlanningQueries } from './queryInvalidation';
+import { planCheckQueryKey } from '../progress/queryKeys';
 
 describe('profile planning query invalidation', () => {
-    it('refreshes the profile, goal projection, and calibration together', async () => {
+    it('refreshes the profile, goal projection, and Plan Check together', async () => {
         const receivedQueryKeys: unknown[] = [];
         const invalidateQueries = jest.fn(async (filters: { queryKey?: readonly unknown[] }) => {
             receivedQueryKeys.push(filters.queryKey);
@@ -15,7 +16,7 @@ describe('profile planning query invalidation', () => {
             ['mobile-profile'],
             ['mobile-goal'],
             ['mobile-goal-status'],
-            ['mobile-calibration-status']
+            planCheckQueryKey
         ]);
     });
 });

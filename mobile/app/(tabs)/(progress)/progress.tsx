@@ -1,4 +1,4 @@
-/** @file Composes Progress milestones and trends, and hands off new goals to the setup page. */
+/** @file Compose Progress milestones and trends, refresh Plan Check after edits and hand new goals to setup. */
 
 import { useTrackingMetrics } from '../../../src/offline/useTrackingQueries';
 import { GoalPaceSheet } from '../../../src/progress/GoalPaceSheet';
@@ -22,7 +22,7 @@ import { SkeletonBlock } from '../../../src/components/SkeletonBlock';
 import { getWeightTrendPreviewMinimumHeight } from '../../../src/components/WeightTrendChart';
 import { WeightTrendPreviewCard } from '../../../src/components/progress/WeightTrendPreviewCard';
 import { PlanCheckSummary } from '../../../src/components/progress/PlanCheckSummary';
-import { calibrationStatusQueryKey } from '../../../src/calibration/queryKeys';
+import { planCheckQueryKey } from '../../../src/progress/queryKeys';
 import { isNeverEmpty } from '../../../src/asyncState/resolveAsyncState';
 import { getCaloriePlanPresentation } from '../../../src/caloriePlanning/presentation';
 import { useAuth } from '../../../src/auth/AuthContext';
@@ -227,7 +227,7 @@ export default function ProgressScreen() {
                 queryClient.invalidateQueries({ queryKey: ['mobile-goal'] }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-profile'] }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-metrics-trend'] }),
-                queryClient.invalidateQueries({ queryKey: calibrationStatusQueryKey })
+                queryClient.invalidateQueries({ queryKey: planCheckQueryKey })
             ]);
         }
     });

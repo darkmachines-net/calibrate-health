@@ -1,14 +1,15 @@
-/** @file Account/server-scoped offline identity snapshots for local continuity without granting server authorization. */
+/** @file Persist account-scoped tracking and Plan Check caches for offline use without granting server authorization. */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dehydrate, hydrate, type DehydratedState, type QueryClient } from '@tanstack/react-query';
 import type { UserClientPayload } from '@calibrate/api-client';
+import { planCheckQueryKey } from '../progress/queryKeys';
 
 const PREFIX = '@calibrate/offline-workspace/v1/';
 const TRACKING_KEYS = new Set([
     'mobile-profile', 'mobile-goal', 'mobile-food', 'mobile-food-day', 'mobile-food-days',
     'mobile-metrics', 'mobile-metrics-trend', 'mobile-my-foods', 'mobile-my-foods-library',
-    'mobile-recent-foods', 'mobile-food-search', 'mobile-calibration-status'
+    'mobile-recent-foods', 'mobile-food-search', planCheckQueryKey[0]
 ]);
 const pending = new Map<string, Promise<unknown>>();
 type Snapshot = { version: 1; origin: string; user: UserClientPayload; cache: DehydratedState };

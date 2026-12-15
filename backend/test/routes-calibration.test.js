@@ -1,4 +1,4 @@
-/** @file Regression coverage for routes calibration: calibration route requires authentication. */
+/** @file Verify legacy authentication, real identifier validation, retirement errors and scheduled cancellation. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,25 +11,22 @@ function stubModule(resolvedPath, exports) {
   require.cache[resolvedPath] = moduleInstance;
 }
 
+class CalibrationConflictError extends Error {}
+
 function loadRouter(service) {
   const routePath = require.resolve('../src/routes/calibration');
   const servicePath = require.resolve('../src/services/calibration');
-  const operationsPath = require.resolve('../src/services/clientOperations');
+  const databasePath = require.resolve('../src/config/database');
   const previousService = require.cache[servicePath];
-  const previousOperations = require.cache[operationsPath];
+  const previousDatabase = require.cache[databasePath];
   delete require.cache[routePath];
-  class CalibrationConflictError extends Error {}
-  class ClientOperationConflictError extends Error {}
   stubModule(servicePath, { CalibrationConflictError, ...service });
-  stubModule(operationsPath, {
-    ClientOperationConflictError,
-    parseClientOperationId: (value) => value === undefined ? undefined : String(value)
-  });
+  stubModule(databasePath, {});
   const loaded = require('../src/routes/calibration');
   if (previousService) require.cache[servicePath] = previousService;
   else delete require.cache[servicePath];
-  if (previousOperations) require.cache[operationsPath] = previousOperations;
-  else delete require.cache[operationsPath];
+  if (previousDatabase) require.cache[databasePath] = previousDatabase;
+  else delete require.cache[databasePath];
   return loaded.default ?? loaded;
 }
 
@@ -58,37 +55,28 @@ test('calibration route requires authentication', async () => {
   assert.equal(res.statusCode, 401);
 });
 
-test('calibration status delegates to on-demand evaluation', async () => {
-  const expected = { evaluation: { status: 'insight' } };
+test('calibration status returns a non-actionable assessment', async () => {
+  const expected = { evaluation: { status: 'not_ready' }, recommendation: null };
   const router = loadRouter({ buildCalibrationStatus: async (userId) => ({ ...expected, userId }) });
   const res = response();
   await handler(router, 'get', '/status')({ user: { id: 17 } }, res);
   assert.deepEqual(res.body, { ...expected, userId: 17 });
 });
 
-test('apply route forwards the recommendation and operation identifiers', async () => {
-  let received = null;
-  const router = loadRouter({
-    applyCalibrationRecommendation: async (options) => {
-      received = options;
-      return {
-        recommendationId: options.recommendationId,
-        targetAdjustmentKcal: -125,
-        dailyCalorieBudgetKcal: 1775,
-        effectiveLocalDate: '2026-08-01'
-      };
-    }
-  });
-  const res = response();
-  const req = {
-    user: { id: 17 },
-    params: { id: '9' },
-    headers: { 'x-client-operation-id': 'calibration-op-1' },
-    get: () => 'calibration-op-1'
-  };
-  await handler(router, 'post', '/recommendations/:id/apply')(req, res);
-  assert.deepEqual(received, { userId: 17, recommendationId: 9, operationId: 'calibration-op-1' });
-  assert.equal(res.body.effectiveLocalDate, '2026-08-01');
+test('apply validates identifiers before rejecting valid requests without a service call', async () => {
+  const apply = handler(loadRouter({}), 'post', '/recommendations/:id/apply');
+  const retired = 'Calorie-target recommendations have been retired. Update the app to view your progress summary.';
+  for (const [id, operationId, status, message] of [
+    ['0', undefined, 400, 'Invalid recommendation id'],
+    ['9', 'bad', 400, 'Invalid x-client-operation-id'],
+    ['9', undefined, 409, retired],
+    ['9', 'calibration-op-1', 409, retired]
+  ]) {
+    const res = response();
+    await apply({ user: { id: 17 }, params: { id }, headers: {}, get: () => operationId }, res);
+    assert.equal(res.statusCode, status);
+    assert.deepEqual(res.body, { message });
+  }
 });
 
 test('cancel route forwards the scheduled recommendation and operation identifiers', async () => {
@@ -96,7 +84,7 @@ test('cancel route forwards the scheduled recommendation and operation identifie
   const router = loadRouter({
     cancelScheduledCalibrationChange: async (options) => {
       received = options;
-      return { recommendation: { id: options.recommendationId }, scheduledChange: null };
+      return { recommendation: null, scheduledChange: null };
     }
   });
   const res = response();
@@ -108,6 +96,6 @@ test('cancel route forwards the scheduled recommendation and operation identifie
   };
   await handler(router, 'post', '/recommendations/:id/cancel')(req, res);
   assert.deepEqual(received, { userId: 17, recommendationId: 9, operationId: 'calibration-op-2' });
-  assert.equal(res.body.recommendation.id, 9);
+  assert.equal(res.body.recommendation, null);
   assert.equal(res.body.scheduledChange, null);
 });

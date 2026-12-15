@@ -1,4 +1,4 @@
-/** @file Regression coverage for metric mutations, legacy trend responses, and bounded history pages. */
+/** @file Cover metric writes, goal reconciliation, legacy trend responses and bounded history pages. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -83,10 +83,6 @@ function loadMetricsRouter(prismaStub) {
       findMany: async () => [],
       updateMany: async () => ({ count: 0 }),
       ...(prismaStub.caloriePlanRevision ?? {})
-    },
-    calibrationRecommendation: {
-      updateMany: async () => ({ count: 0 }),
-      ...(prismaStub.calibrationRecommendation ?? {})
     },
     syncChange: {
       create: async () => ({ id: 1n }),
@@ -221,8 +217,7 @@ function baselineFixture({ goalDate, timeZone = 'UTC', initialWeight = 90000, on
     try {
       return await callback({
         ...stub, $queryRaw: async () => [],
-        caloriePlanRevision: { findFirst: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
-        calibrationRecommendation: { updateMany: async () => ({ count: 0 }) }
+        caloriePlanRevision: { findFirst: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) }
       });
     } catch (error) {
       goal = before.goal; metric = before.metric; changes.length = before.changes;

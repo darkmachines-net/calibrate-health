@@ -17,14 +17,11 @@
         "deploy/**/*.{js,mjs,ts}",
         "e2e/**/*.{ts,tsx}",
         "scripts/**/*.{js,cjs,mjs,ts}",
-        "tools/**/*.{js,cjs,mjs,ts}",
         "*.{js,cjs,mjs,ts}"
       ],
       "ignoreDependencies": [
         "@expo/config-plugins",
         "@expo/fingerprint",
-        "react-dom",
-        "react-native-safe-area-context",
         "expo-updates"
       ],
       "github-actions": true,
@@ -76,13 +73,7 @@
       "ignoreDependencies": ["@babel/runtime!", "abort-controller", "regenerator-runtime", "whatwg-fetch"]
     },
     "shared": {
-      "entry": [
-        "calibrationScenarios.ts"
-      ],
-      "project": [
-        "*.ts!",
-        "!calibrationScenarios.ts!"
-      ]
+      "project": ["*.ts!"]
     },
     "packages/api-client": {
       "project": [

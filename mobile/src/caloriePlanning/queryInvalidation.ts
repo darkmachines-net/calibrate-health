@@ -1,13 +1,13 @@
-/** @file query Invalidation: Refresh every server-owned planning view after a profile or unit change. */
+/** @file Refresh server-owned goal, profile and Plan Check queries after planning or unit changes. */
 
 import type { QueryClient } from '@tanstack/react-query';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 
 const PROFILE_PLANNING_QUERY_KEYS = [
     ['mobile-profile'],
     ['mobile-goal'],
     ['mobile-goal-status'],
-    calibrationStatusQueryKey
+    planCheckQueryKey
 ] as const;
 
 /** Refresh every server-owned planning view after a profile or unit change. */

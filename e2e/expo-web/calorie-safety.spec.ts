@@ -1,4 +1,4 @@
-/** @file Regression coverage for calorie safety: server-unavailable options expose disabled semantics and safe reason copy. */
+/** @file Verify calorie safety controls and continued access to tracking history during plan review. */
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -72,7 +72,7 @@ test('server-unavailable options expose disabled semantics and safe reason copy'
   await expect(page.getByRole('button', { name: 'Start tracking', exact: true })).toBeEnabled();
 });
 
-test('reviewed plans keep history while suppressing target, projection, and calibration', async ({ page, ux }, testInfo) => {
+test('plans under review keep history and Plan Check visible while hiding target and projection', async ({ page, ux }, testInfo) => {
   await ux.install('populated', { caloriePlanFixture: 'requires-review' });
   await page.goto('/today');
 
@@ -100,7 +100,7 @@ test('reviewed plans keep history while suppressing target, projection, and cali
   await expect(page.getByText('88.2 kg', { exact: true })).toBeVisible();
   await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(page.getByText('Nov 20, 2026', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('See how your calorie plan is working', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('plan-check-summary')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

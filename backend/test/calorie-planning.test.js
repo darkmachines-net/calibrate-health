@@ -1,4 +1,4 @@
-/** @file Regression coverage for calorie planning: stored planning marks a current-safe but scheduled-unsafe revision and fails all reads closed. */
+/** @file Verify sticky safety reviews and scheduled revision checks using only stored planning inputs. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -68,8 +68,7 @@ test('stored planning marks a current-safe but scheduled-unsafe revision and fai
       findFirst: async () => null,
       findMany: async () => [scheduled],
       updateMany: async (args) => { revisionUpdates.push(args); return { count: 1 }; }
-    },
-    calibrationRecommendation: { updateMany: async () => ({ count: 1 }) }
+    }
   };
 
   const snapshot = await buildStoredCaloriePlanningSnapshot(database, 7, new Date('2026-08-08T12:00:00.000Z'));
@@ -111,8 +110,7 @@ test('a resolved stored prerequisite marker becomes historical review instead of
       findFirst: async () => null,
       findMany: async () => [],
       updateMany: async () => ({ count: 0 })
-    },
-    calibrationRecommendation: { updateMany: async () => ({ count: 0 }) }
+    }
   };
 
   const snapshot = await buildStoredCaloriePlanningSnapshot(database, 7, new Date('2026-08-08T12:00:00.000Z'));

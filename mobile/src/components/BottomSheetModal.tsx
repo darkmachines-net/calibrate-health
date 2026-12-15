@@ -1,4 +1,4 @@
-/** @file Content-sized mobile sheets and adaptive dialogs with semantic headings, bounded scrolling, and focus isolation. */
+/** @file Adaptive sheets and dialogs with bounded scrolling and initial focus on presentation. */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -49,8 +49,6 @@ export type BottomSheetModalProps = {
     footer?: React.ReactNode;
     dismissDisabled?: boolean;
     contentKey?: React.Key;
-    /** Notify the caller after the modal is shown and initial focus is requested. */
-    onShow?: () => void;
     size?: BottomSheetModalSize;
     title?: string;
     titleVariant?: 'section' | 'page';
@@ -182,6 +180,7 @@ export function resolveSheetEntranceOffset(viewportHeight: number, isDialog: boo
 }
 
 /**
+ * Requests initial focus when the native modal is shown.
  * Fits content up to a viewport ceiling, scrolling the body independently of fixed controls and footer.
  * Centers a pinned title-only header alongside the close button and supports a page-sized heading for prominent decisions.
  * Use fillAvailableHeight for list workspaces that need a definite viewport of their own.
@@ -202,7 +201,6 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
     footer,
     dismissDisabled = false,
     contentKey,
-    onShow,
     size = 'standard',
     title,
     titleVariant = 'section',
@@ -387,7 +385,6 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
                 if (!visible) return;
                 setPresentationReady(true);
                 focusInitial();
-                onShow?.();
             }}
         >
             <KeyboardAvoidingView

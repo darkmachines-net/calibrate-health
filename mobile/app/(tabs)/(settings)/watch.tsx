@@ -1,20 +1,8 @@
-/** @file watch: Render phone-to-watch pairing controls as a navigable settings page. */
+/** @file Expose phone-to-watch pairing on Android and explain availability on other platforms. */
 
-/**
- * Defines the Wear OS pairing settings Expo Router screen.
- */
 import { TabScreen } from '../../../src/components/TabScreen';
-/**
- * Defines the Wear OS pairing settings Expo Router screen.
- */
 import { AppText } from '../../../src/components/AppText';
-/**
- * Defines the Wear OS pairing settings Expo Router screen.
- */
 import { WearPairingCard } from '../../../src/components/WearPairingCard';
-/**
- * Defines the Wear OS pairing settings Expo Router screen.
- */
 import { supportsAndroidIntegrations } from '../../../src/platform/nativePlatform';
 
 /** Render phone-to-watch pairing controls as a navigable settings page. */

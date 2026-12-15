@@ -1,4 +1,4 @@
-/** @file Profile Details Fields: Profile identity inputs shared by onboarding and the account editor. */
+/** @file Profile editor fields for identity, activity and height in the selected account unit. */
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -9,16 +9,11 @@ import {
     type Sex
 } from '@calibrate/shared';
 import { spacing } from '../../theme';
-import {
-    HEIGHT_UNIT_OPTIONS,
-    SEX_OPTIONS
-} from '../../utils/profileOptions';
+import { SEX_OPTIONS } from '../../utils/profileOptions';
 import { AppChip } from '../AppChip';
 import { AppText } from '../AppText';
 import { DatePickerField } from '../DatePickerField';
 import { NumberStepperField } from '../NumberStepperField';
-import { SegmentedControl } from '../SegmentedControl';
-import { TimeZonePickerField } from '../TimeZonePickerField';
 import { ActivityLevelSelector } from './ActivityLevelSelector';
 
 type ProfileIdentityFieldsProps = {
@@ -30,7 +25,7 @@ type ProfileIdentityFieldsProps = {
     onSexChange: (value: Sex) => void;
 };
 
-/** Profile identity inputs shared by onboarding and the account editor. */
+/** Edit birth date within the supplied bounds and select sex for calorie planning. */
 export const ProfileIdentityFields: React.FC<ProfileIdentityFieldsProps> = ({
     dateOfBirth,
     minimumDate,
@@ -66,47 +61,28 @@ type ProfileEnergyFieldsProps = {
     activityLevel: ActivityLevel | null;
     onActivityLevelChange: (value: ActivityLevel) => void;
     heightUnit: HeightUnit;
-    onHeightUnitChange?: (value: HeightUnit) => void;
     heightCm: string;
     onHeightCmChange: (value: string) => void;
     heightFeet: string;
     onHeightFeetChange: (value: string) => void;
     heightInches: string;
     onHeightInchesChange: (value: string) => void;
-    heightLayout?: 'row' | 'stack';
-    timezone?: string;
-    onTimezoneChange?: (value: string) => void;
 };
 
-/** Calorie-model inputs shared by onboarding and the account editor. */
+/** Edit activity and height using the saved unit, pairing feet and inches in one row. */
 export const ProfileEnergyFields: React.FC<ProfileEnergyFieldsProps> = ({
     activityLevel,
     onActivityLevelChange,
     heightUnit,
-    onHeightUnitChange,
     heightCm,
     onHeightCmChange,
     heightFeet,
     onHeightFeetChange,
     heightInches,
-    onHeightInchesChange,
-    heightLayout = 'stack',
-    timezone,
-    onTimezoneChange
+    onHeightInchesChange
 }) => (
     <>
         <ActivityLevelSelector value={activityLevel} onChange={onActivityLevelChange} />
-        {onHeightUnitChange && (
-            <>
-                <AppText variant="label">Height unit</AppText>
-                <SegmentedControl
-                    accessibilityLabel="Height unit"
-                    options={HEIGHT_UNIT_OPTIONS}
-                    value={heightUnit}
-                    onChange={onHeightUnitChange}
-                />
-            </>
-        )}
         {heightUnit === HEIGHT_UNITS.CM ? (
             <NumberStepperField
                 label="Height"
@@ -118,7 +94,7 @@ export const ProfileEnergyFields: React.FC<ProfileEnergyFieldsProps> = ({
                 suffix="cm"
             />
         ) : (
-            <View style={heightLayout === 'row' ? styles.heightRow : styles.fieldStack}>
+            <View style={styles.heightRow}>
                 <NumberStepperField
                     label="Feet"
                     value={heightFeet}
@@ -126,7 +102,7 @@ export const ProfileEnergyFields: React.FC<ProfileEnergyFieldsProps> = ({
                     step={1}
                     min={3}
                     max={8}
-                    containerStyle={heightLayout === 'row' ? styles.heightRowField : undefined}
+                    containerStyle={styles.heightRowField}
                 />
                 <NumberStepperField
                     label="Inches"
@@ -135,12 +111,9 @@ export const ProfileEnergyFields: React.FC<ProfileEnergyFieldsProps> = ({
                     step={1}
                     min={0}
                     max={11}
-                    containerStyle={heightLayout === 'row' ? styles.heightRowField : undefined}
+                    containerStyle={styles.heightRowField}
                 />
             </View>
-        )}
-        {timezone !== undefined && onTimezoneChange && (
-            <TimeZonePickerField value={timezone} onChange={onTimezoneChange} />
         )}
     </>
 );
@@ -150,9 +123,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: spacing.sm
-    },
-    fieldStack: {
-        gap: spacing.md
     },
     heightRow: {
         flexDirection: 'row',

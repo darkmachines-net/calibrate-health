@@ -36,10 +36,8 @@ reading cannot revise earlier emitted points.
 
 The 95% band estimates underlying weight, not the next scale reading. Short-term
 reading variability is separate. The latest velocity state supplies public current
-weekly pace; the retired calibration evaluator used a robust average slope and bootstrap over
-its exact uninterrupted food-evidence window. Pre-window data cannot affect that
-regression or seed. A reset inside the window makes it unavailable, never substitutes
-instantaneous pace. [weightTrendParameters.ts](weightTrendParameters.ts) owns numeric
+weekly pace. The tuning and performance checks also exercise the window-average
+rate on uninterrupted histories. [weightTrendParameters.ts](weightTrendParameters.ts) owns numeric
 values and the approved fingerprint; change the model version when tuning constants.
 Persistence and response consistency live in [backend services](../backend/src/services/README.md#weight-trend-and-calibration).
 
@@ -56,7 +54,6 @@ approved fingerprint to hide an unreviewed numeric change.
 shapes. [Progress](../mobile/src/progress/README.md) owns their presentation contract;
 [backend services](../backend/src/services/README.md) own calculation and persistence.
 
-[calibration.ts](calibration.ts) and [calibrationScenarios.ts](calibrationScenarios.ts)
-retain legacy wire types and synthetic historical evaluator diagnostics. Production
-routes no longer evaluate or create target recommendations. Accepted corrections remain
-part of calorie planning; this compatibility does not authorize new adjustments.
+[calibration.ts](calibration.ts) preserves the version markers and response shape
+for older clients. Approved corrections remain part of calorie planning. The server
+rejects new recommendations and supports cancellation before a revision takes effect.

@@ -69,10 +69,8 @@ own eligibility, provider data, account consent, persistence and retry semantics
 
 All sections reflow at 320px and enlarged text; use the shared section and notice primitives.
 Pending offline food/weight writes hide stale summaries until sync completes. Local-day
-query keys refresh eligibility at midnight. The existing calibration query-key prefix is
-retained so food, weight and profile mutations invalidate the new summary consistently.
+query keys refresh eligibility at midnight. Use `planCheckQueryKey` for food, weight
+and profile invalidation so existing offline snapshots remain readable.
 
 Run the PlanCheckCard and PlanCheckSummary component tests, Progress browser layout and
-expansion tests, and the UX visual/accessibility gates. `npm run dev:calibration-lab`
-previews the current descriptive component against synthetic histories; legacy evaluator
-output is retained below it solely as historical diagnostics.
+expansion tests, and the UX visual/accessibility gates.

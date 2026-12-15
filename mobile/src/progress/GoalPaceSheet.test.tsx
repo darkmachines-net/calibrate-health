@@ -1,10 +1,11 @@
-/** @file Regression coverage for Goal Pace Sheet: cancel never writes and a failed save retains draft and identical operation for retry. */
+/** @file Verify goal pace edits preserve drafts and retry identity and refresh dated tracking views on success. */
 
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError, type GoalEntry } from '@calibrate/api-client';
 import { GoalPaceSheet } from './GoalPaceSheet';
+import { planCheckQueryKey } from './queryKeys';
 import { confirmDiscardChanges } from '../components/confirmDiscardChanges';
 const goal: GoalEntry = { id: 7, start_weight: 90, target_weight: 75, target_date: null,
     created_at: '2026-01-01T12:00:00Z', daily_deficit: 500, plan_status: 'available' };
@@ -65,6 +66,23 @@ test('cancel never writes and a failed save retains draft and identical operatio
     await screen.unmount();
     screen.client.clear();
 });
+test('a saved pace refreshes dated summaries without checking the obsolete undated response', async () => {
+    const screen = await setup();
+    await waitFor(() => expect(screen.getByText('500')).toBeTruthy());
+    const datedKey = [...planCheckQueryKey, '2026-07-21'];
+    screen.client.setQueryData(datedKey, { trackingDays: 7 });
+    await expect(screen.client.fetchQuery({
+        queryKey: planCheckQueryKey,
+        queryFn: async () => { throw new Error('Legacy request failed'); }
+    })).rejects.toThrow('Legacy request failed');
+    await fireEvent.press(screen.getByText('Choose 250'));
+    await fireEvent.press(screen.getByText('Save pace'));
+    await waitFor(() => expect(screen.close).toHaveBeenCalledTimes(1));
+    expect(screen.client.getQueryState(datedKey)?.isInvalidated).toBe(true);
+    await screen.unmount();
+    screen.client.clear();
+});
+
 test('pending duplicate presses submit once and keep dismissal disabled', async () => {
     let resolveSave!: (value: GoalEntry) => void;
     mockApi.adjustGoalPace.mockImplementation(() => new Promise(resolve => { resolveSave = resolve; }));

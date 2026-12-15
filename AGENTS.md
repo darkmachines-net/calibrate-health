@@ -32,8 +32,9 @@ Calorie math:
 - BMR uses Mifflin-St Jeor.
 - TDEE is `BMR * activityMultiplier`.
 - Baseline daily target is `TDEE - daily_deficit`.
-- A user-approved calibration revision may add a bounded target correction while
-  leaving the configured deficit and profile-estimated TDEE unchanged.
+- Preserve previously approved calorie corrections without changing the configured
+  deficit or profile-estimated TDEE. Plan check is descriptive. New recommendation
+  applications are retired.
 - Projection uses a constant rate of `3500 kcal/lb` or `7700 kcal/kg`.
 - "Calories out" remains the profile-estimated TDEE. Weight and intake trends
   may support a bounded calorie-target correction, but must not replace or be

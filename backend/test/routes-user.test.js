@@ -1,4 +1,4 @@
-/** @file User route authorization, profile validation, exports and password/same-account-provider deletion regressions. */
+/** @file Check user authorization, profile and plan review transactions, exports and account deletion. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -760,7 +760,6 @@ test('user route: PATCH /profile fails invalid legacy timezones closed and marks
   let inTransaction = false;
   let goalReview = null;
   let revisionReview = null;
-  let staleRecommendations = null;
   const storedUser = {
     id: 7, email: 'owner@example.com', created_at: new Date('2025-01-01T00:00:00.000Z'),
     timezone: 'Not/A_Zone', date_of_birth: new Date('1990-01-01T00:00:00.000Z'), sex: 'MALE',
@@ -784,9 +783,6 @@ test('user route: PATCH /profile fails invalid legacy timezones closed and marks
       findFirst: async () => null,
       updateMany: async ({ data }) => { assert.equal(inTransaction, true); revisionReview = data; return { count: 0 }; }
     },
-    calibrationRecommendation: {
-      updateMany: async ({ data }) => { assert.equal(inTransaction, true); staleRecommendations = data; return { count: 0 }; }
-    },
     $transaction: async (callback) => {
       inTransaction = true;
       try { return await callback(prismaStub); }
@@ -802,7 +798,6 @@ test('user route: PATCH /profile fails invalid legacy timezones closed and marks
   assert.equal(res.statusCode, 200);
   assert.deepEqual(goalReview, { calorie_plan_review_status: 'REQUIRES_REVIEW', calorie_plan_review_reason: 'TIMEZONE_INVALID' });
   assert.deepEqual(revisionReview, { calorie_plan_review_status: 'REQUIRES_REVIEW', calorie_plan_review_reason: 'PLAN_REVISION_UNSAFE' });
-  assert.deepEqual(staleRecommendations, { status: 'STALE' });
 });
 
 test('user route: a profile serialization conflict returns a retryable conflict', async () => {

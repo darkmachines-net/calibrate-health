@@ -1,4 +1,4 @@
-/** @file Goal Pace Sheet: Mounted per editor session so cancellation never carries a draft into another goal. */
+/** @file Edit pace for one goal and verify the saved goal and profile refresh before closing. */
 
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
@@ -69,7 +69,7 @@ export function GoalPaceSheet({ goal, onClose, onStartNewGoal }: {
         try {
             await invalidateProfilePlanningQueries(client);
             await client.invalidateQueries({ queryKey: ['mobile-metrics-trend'] });
-            const failed = ['mobile-goal', 'mobile-profile', 'mobile-calibration-status'].some(key => client.getQueryState([key])?.status === 'error');
+            const failed = ['mobile-goal', 'mobile-profile'].some(key => client.getQueryState([key])?.status === 'error');
             setRefreshFailed(failed);
             if (!failed)
                 onClose();

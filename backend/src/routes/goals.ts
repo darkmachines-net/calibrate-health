@@ -1,4 +1,4 @@
-/** @file Account-owned goal creation, current-goal lookup, and policy-checked pace changes. */
+/** @file Account-owned goal creation, current-goal lookup and pace changes that preserve approved corrections. */
 
 import { lockCaloriePlanningInputs } from '../services/caloriePlanningLock';
 import { observeCurrentCaloriePlan, retainDailyCaloriePlan } from '../services/dailyCaloriePlans';
@@ -312,9 +312,6 @@ router.patch('/:id/pace', async (req, res) => {
                     target_adjustment_kcal: snapshot.effectiveRevision?.target_adjustment_kcal ?? 0,
                     effective_local_date: parseLocalDateOnly(snapshot.localToday)
                 } });
-                await tx.calibrationRecommendation.updateMany({
-                    where: { user_id: user.id, status: 'PENDING' }, data: { status: 'STALE' }
-                });
                 const updated = await buildStoredCaloriePlanningSnapshot(tx, user.id, now);
                 if (updated) await retainDailyCaloriePlan(tx, updated, now);
                 const body = goalWire(updated!);

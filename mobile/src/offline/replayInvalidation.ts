@@ -1,9 +1,8 @@
-/** @file Query invalidation for replayed weight, food-log, and day-control changes. */
+/** @file Refresh Plan Check and the affected tracking views after offline writes reach the server. */
 
 import type { QueryClient } from '@tanstack/react-query';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
-import { OFFLINE_MUTATION_OPERATIONS } from './operations';
-import { isCalibrationEvidenceMutationOperation } from './pendingCalibrationEvidence';
+import { planCheckQueryKey } from '../progress/queryKeys';
+import { affectsPlanCheck, OFFLINE_MUTATION_OPERATIONS } from './mutationKinds';
 import type { ReconcileResult } from './reconciler';
 import { foodTrackingPauseQueryKey } from '../food/queryKeys';
 import { foodDayRangeQueryRoot } from '../food/calendar';
@@ -14,15 +13,16 @@ const METRIC_REPLAY_QUERY_KEYS = [
     ['mobile-profile'],
     ['mobile-goal'],
     ['mobile-goal-status'],
-    ['mobile-in-app-notifications'],
-    calibrationStatusQueryKey
+    ['mobile-in-app-notifications']
 ] as const;
 
-/** Invalidate calibration evidence and the affected weight or food-day query groups after replay. */
+/** Await one Plan Check refresh per tracking batch and refresh related metric or food-day queries. */
 export async function invalidateQueriesAfterOfflineReplay(
     queryClient: Pick<QueryClient, 'invalidateQueries'>,
     result: ReconcileResult
 ): Promise<void> {
+    if (!result.replayedOperations.some(affectsPlanCheck)) return;
+
     const replayedTrackingMutation = result.replayedOperations.some(operation =>
         operation === OFFLINE_MUTATION_OPERATIONS.START_FOOD_TRACKING_PAUSE ||
         operation === OFFLINE_MUTATION_OPERATIONS.UPDATE_FOOD_TRACKING_PAUSE ||
@@ -33,11 +33,9 @@ export async function invalidateQueriesAfterOfflineReplay(
         operation === OFFLINE_MUTATION_OPERATIONS.ADD_METRIC ||
         operation === OFFLINE_MUTATION_OPERATIONS.DELETE_METRIC
     );
-    const replayedEvidenceMutation = result.replayedOperations.some(isCalibrationEvidenceMutationOperation);
-    if (!replayedEvidenceMutation) return;
-
     const queryKeys = [
-        ...(replayedMetricMutation ? METRIC_REPLAY_QUERY_KEYS : [calibrationStatusQueryKey]),
+        ...(replayedMetricMutation ? METRIC_REPLAY_QUERY_KEYS : []),
+        planCheckQueryKey,
         ...(replayedTrackingMutation ? [foodTrackingPauseQueryKey, foodDayRangeQueryRoot, ['mobile-food-day'],
             ...(replayedMetricMutation ? [] : [['mobile-goal-status']])] : [])
     ];

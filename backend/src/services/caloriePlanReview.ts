@@ -1,11 +1,11 @@
-/** @file Persistent review state for stored calorie plans that become unsafe after relevant input changes. */
+/** @file Persist safety review state on goals and affected plan revisions when planning inputs change. */
 
 import { lockCaloriePlanningInputs } from './caloriePlanningLock';
 import type { MutationDatabase } from './clientOperations';
 import { buildStoredCaloriePlanningSnapshot, type StoredCaloriePlanningSnapshot } from './caloriePlanning';
 import { retainDailyCaloriePlan } from './dailyCaloriePlans';
 
-/** Persist sticky review state when the current stored plan becomes unsafe after an in-scope write. */
+/** Lock planning inputs, flag unsafe goals and revisions, and retain the resulting daily plan in the caller's transaction. */
 export async function markCurrentCaloriePlanForReviewIfUnsafe(
   database: MutationDatabase,
   userId: number,
@@ -38,10 +38,6 @@ export async function markCurrentCaloriePlanForReviewIfUnsafe(
       data: { calorie_plan_review_status: 'REQUIRES_REVIEW', calorie_plan_review_reason: 'PLAN_REVISION_UNSAFE' }
     });
   }
-  await database.calibrationRecommendation.updateMany({
-    where: { source_goal_id: snapshot.goal.id, status: 'PENDING' },
-    data: { status: 'STALE' }
-  });
   const reviewed = await buildStoredCaloriePlanningSnapshot(database, userId, now);
   if (reviewed) await retainDailyCaloriePlan(database, reviewed, now);
   return reviewed;

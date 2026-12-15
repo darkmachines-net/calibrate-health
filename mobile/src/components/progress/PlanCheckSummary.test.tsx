@@ -1,4 +1,4 @@
-/** @file Compact plan-check coverage for navigation, freshness, empty history and offline states. */
+/** @file Cover navigation, freshness, empty history and offline states in the compact Plan Check summary. */
 
 import { cleanup, fireEvent, render } from '@testing-library/react-native';
 import { PlanCheckSummaryView } from './PlanCheckSummary';
@@ -6,7 +6,7 @@ import { planCheckFixture } from '../../../test/fixtures/planCheck';
 
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ api: {}, user: { timezone: 'UTC' } }) }));
-jest.mock('../../offline/usePendingCalibrationEvidenceMutation', () => ({ usePendingCalibrationEvidenceMutation: () => false }));
+jest.mock('../../offline/usePendingPlanCheckChanges', () => ({ usePendingPlanCheckChanges: () => false }));
 afterEach(cleanup);
 
 test('one accessible expansion target advertises durations and available reports', async () => {

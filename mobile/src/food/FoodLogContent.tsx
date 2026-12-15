@@ -1,4 +1,4 @@
-/** @file Coordinates dated meal sections, in-place editing, offline mutations, and recoverable deletion. */
+/** @file Coordinate dated meals, offline edits, recoverable deletion and tracking refreshes. */
 
 import { OfflineMutationConflict } from '../offline/mutationConflict';
 import { copyFoodWhenSynchronized } from './copyFoodWhenSynchronized';
@@ -34,7 +34,7 @@ import { TextField } from '../components/TextField';
 import { useAuth } from '../auth/AuthContext';
 import { useAddFoodRequest } from '../context/AddFoodRequestContext';
 import { useSharedLogDateNavigation } from '../context/LogDateContext';
-import { calibrationStatusQueryKey } from '../calibration/queryKeys';
+import { planCheckQueryKey } from '../progress/queryKeys';
 import { usePrefetchPreviousFoodLog } from '../hooks/usePrefetchPreviousFoodLog';
 import { useLogDateRouteParameter } from '../hooks/useLogDateRouteParameter';
 import { getSafeActionErrorMessage } from '../errors/presentation';
@@ -147,7 +147,7 @@ export default function FoodLogContent({ embedded = false }: { embedded?: boolea
                 queryClient.invalidateQueries({ queryKey: ['mobile-food', date] }),
                 queryClient.invalidateQueries({ queryKey: ['mobile-food-day', date] })
             ]),
-            queryClient.invalidateQueries({ queryKey: calibrationStatusQueryKey }),
+            queryClient.invalidateQueries({ queryKey: planCheckQueryKey }),
             queryClient.invalidateQueries({ queryKey: ['mobile-profile'] }),
             queryClient.invalidateQueries({ queryKey: ['mobile-recent-foods'] })
         ]);

@@ -1,4 +1,4 @@
-/** @file Public API shapes, including ephemeral native provider proof, layered over the generated wire schema. */
+/** @file Expo request and response types layered over the full generated v1 schema. */
 
 import type {
     ActivityLevel,
@@ -7,7 +7,6 @@ import type {
     ClientDiagnosticResponse as SharedClientDiagnosticResponse,
     HeightUnit,
     MealPeriod,
-    MobileDevicePlatform,
     NativePushPlatform,
     NativePushProvider,
     Sex,
@@ -24,7 +23,6 @@ import type {
     CaloriePlanStatus as SharedCaloriePlanStatus,
     EligibilityStatus as SharedEligibilityStatus
 } from '@calibrate/shared/caloriePolicy';
-import type { CalibrationResult } from '@calibrate/shared/calibration';
 export type { PlanCheckResponse, PlanCheckSummary, PlanCheckWindow, WeeklyProgressReport } from '@calibrate/shared/planCheck';
 import type { InAppNotificationType } from '@calibrate/shared/inAppNotifications';
 import type { components } from './generated/v1';
@@ -426,17 +424,6 @@ export type WearMobileAuthResponse = Omit<MobileAuthResponse, 'user'> & {
 
 export type MobileRefreshResponse = MobileAuthResponse | WearMobileAuthResponse;
 
-export type MobileSessionSummary = {
-    id: number;
-    device_id: string;
-    device_platform: MobileDevicePlatform;
-    device_name: string | null;
-    created_at: string;
-    last_used_at: string | null;
-    refresh_expires_at: string;
-    current: boolean;
-};
-
 export type AccountSessionSummary = {
     id: string;
     kind: 'browser' | 'android_phone' | 'ios' | 'wear_os';
@@ -473,111 +460,6 @@ export type WearPairingCredentialResponse = {
     challenge: string;
     expires_at: string;
 };
-
-export type WearPairingExchangeRequest = {
-    pairing_token: string;
-    server_origin: string;
-    watch_device_id: string;
-    protocol_version: 1;
-    exchange_id: string;
-    challenge_signature: string;
-};
-
-export type WatchQuickAddDraft = {
-    id: string;
-    source: 'pinned' | 'recent';
-    label: string;
-    calories: number;
-    draft: FoodLogCreatePayload;
-};
-
-export type WatchFoodDaySnapshot = {
-    status: FoodLogDayStatus;
-    source: FoodLogDayOrigin | null;
-    is_representative: boolean;
-    is_complete: boolean;
-    completed_at: string | null;
-    revision: string | null;
-};
-
-export type WatchFoodDayMutation = Omit<WatchFoodDaySnapshot, 'revision'> & {
-    date: string;
-    revision: string;
-};
-
-export type WatchSnapshot = {
-    goal_lifecycle?: components['schemas']['WatchSnapshot']['goal_lifecycle'];
-    server_time: string;
-    timezone: string;
-    local_date: string;
-    weight_unit: 'KG' | 'LB';
-    revision: string;
-    plan?: {
-        status: CaloriePlanStatus;
-        reason_code: CaloriePlanReasonCode | null;
-        minimum_daily_calorie_target: number | null;
-    };
-    calories: {
-        consumed: number;
-        target: number | null;
-        remaining: number | null;
-        missing: string[];
-    };
-    food_day: WatchFoodDaySnapshot;
-    weight: {
-        today_grams: number | null;
-        today_revision: string | null;
-        latest_grams: number | null;
-        latest_revision: string | null;
-        latest_date: string | null;
-    };
-    goal?: {
-        start_weight_grams: number;
-        target_weight_grams: number;
-        current_weight_grams: number | null;
-        daily_deficit: number;
-        progress_percent: number | null;
-        remaining_weight_grams: number;
-        is_complete: boolean;
-        projection?: {
-            status: 'projected' | 'maintenance' | 'reached' | 'unavailable';
-            projected_end_date: string | null;
-            reason_code: CaloriePlanReasonCode | null;
-        };
-    } | null;
-    quick_add: WatchQuickAddDraft[];
-    reminders: Array<{
-        id: number;
-        type: 'food' | 'weight';
-        local_date: string;
-        created_at: string;
-    }>;
-    undo_candidate: { food_log_id: number; name: string; calories: number; created_at: string } | null;
-};
-
-export type WatchSnapshotFetchResult = {
-    body: WatchSnapshot | null;
-    etag: string | null;
-    notModified: boolean;
-};
-
-export type WatchMutationRequest =
-    | { type: 'food.create'; payload: FoodLogCreatePayload }
-    | { type: 'food.delete'; payload: { food_log_id: number } }
-    | { type: 'metric.upsert'; payload: { local_date: string; weight_grams: number; expected_revision: string | null } }
-    | { type: 'food_day.set_complete'; payload: { local_date: string; is_complete: boolean; expected_revision: string | null } };
-
-export type WatchFoodLog = FoodLogEntry & {
-    date: string;
-    local_date: string;
-    created_at: string;
-};
-
-export type WatchMutationResponse =
-    | { type: 'food.create'; food_log: WatchFoodLog }
-    | { type: 'food.delete'; food_log_id: number; deleted: true }
-    | { type: 'metric.upsert'; metric: { id: number; local_date: string; weight_grams: number; revision: string } }
-    | { type: 'food_day.set_complete'; food_day: WatchFoodDayMutation };
 
 export type ServerFeatures = {
     nutrition_label_scanning: boolean;
@@ -770,28 +652,6 @@ export type UserProfileResponse = {
     goal_daily_deficit: number | null;
     calorie_target_adjustment: number;
     calorieSummary: CalorieSummary;
-};
-
-export type ScheduledCalibrationChange = {
-    recommendationId: number | null;
-    targetAdjustmentKcal: number;
-    dailyCalorieBudgetKcal: number | null;
-    effectiveLocalDate: string;
-};
-
-export type CalibrationStatusResponse = {
-    generatedAt: string;
-    inputFingerprint: string | null;
-    evaluation: CalibrationResult;
-    recommendation: {
-        id: number;
-        status: 'pending';
-        inputFingerprint: string;
-        effectiveLocalDate: string;
-    } | null;
-    scheduledChange: ScheduledCalibrationChange | null;
-    planStatus?: CaloriePlanStatus;
-    planReasonCode?: CaloriePlanReasonCode | null;
 };
 
 export type GoalPaceRequest = { daily_deficit: number; expected_plan_version: string };
@@ -1055,11 +915,6 @@ export type InAppNotificationPageResponse = {
     notifications: InAppNotificationPageItem[];
     unread_count: number;
     next_cursor: string | null;
-};
-
-export type MarkAllInAppNotificationsReadResponse = {
-    ok: true;
-    updated_count: number;
 };
 
 export type NativePushSubscriptionPayload = {
@@ -1349,20 +1204,4 @@ export type LoseItImportSummary = {
     warnings: string[];
     foodDayCompletionStatus?: 'unavailable';
     foodDayCompletionMessage?: string;
-};
-
-export type SyncChange = {
-    cursor: string;
-    entity_type: string;
-    entity_id: string;
-    action: 'upsert' | 'delete';
-    operation_id: string | null;
-    payload: unknown;
-    created_at: string;
-};
-
-export type SyncChangesResponse = {
-    changes: SyncChange[];
-    next_cursor: string;
-    has_more: boolean;
 };

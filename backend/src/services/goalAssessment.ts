@@ -1,4 +1,4 @@
-/** @file Derives goal decisions from bounded, account-local trend evidence and records directional achievement. */
+/** @file Derive and synchronize goal completion from bounded, account-local weight trend evidence. */
 import { createHash } from 'node:crypto';
 import type { Goal } from '@prisma/client';
 import { assessMaintenanceRange, GOAL_TREND_MAX_AGE_DAYS, reachesGoal } from '../../../shared/goalAssessment';
@@ -53,7 +53,7 @@ export function maintenanceAssessment(goal: Pick<Goal, 'maintenance_lower_grams'
     });
 }
 
-/** Record or revalidate active achievement under the planning lock, preserving it across later fluctuations. */
+/** Under the planning lock, record or revalidate achievement and emit a goal sync change only when its evidence changes. */
 export async function reconcileGoalCompletion(
     tx: MutationDatabase, goal: Goal, today: Date, timezone: string,
     evidence: Awaited<ReturnType<typeof readGoalTrend>>, operationId?: string, historicalOnly = false
@@ -87,11 +87,6 @@ export async function reconcileGoalCompletion(
     const updated = await tx.goal.update({ where: { id: goal.id }, data: {
         completed_on: completedOn, completion_source_revision: sourceRevision
     } });
-    if (completedOn) {
-        await tx.calibrationRecommendation.updateMany({
-            where: { user_id: goal.user_id, source_goal_id: goal.id, status: 'PENDING' }, data: { status: 'STALE' }
-        });
-    }
     await recordSyncChange({ tx, userId: goal.user_id, entityType: 'goal', entityId: goal.id, action: 'upsert', operationId, payload: updated });
     return updated;
 }
