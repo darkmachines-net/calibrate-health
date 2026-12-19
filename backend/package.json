@@ -23,7 +23,7 @@
     "weight-trend:tuning-report:check": "node -r ts-node/register scripts/weight-trend-tuning-report.js --check",
     "performance:regression": "node -r ts-node/register scripts/performance-regression.js",
     "pretest:coverage": "npm run prisma:generate",
-    "test:coverage": "c8 node -r ts-node/register --test",
+    "test:coverage": "c8 node -r ts-node/register --test --test-concurrency=6",
     "dev": "nodemon --watch src --watch ../shared --ext ts,json --exec ts-node src/index.ts"
   },
   "keywords": [],
@@ -74,8 +74,11 @@
   },
   "c8": {
     "all": true,
+    "allowExternal": true,
     "reporter": [
       "text-summary",
+      "json-summary",
+      "lcovonly",
       "html"
     ],
     "reports-dir": "coverage",
@@ -84,12 +87,12 @@
       "../shared"
     ],
     "include": [
-      "**/*.ts"
+      "**/backend/src/**/*.ts",
+      "**/shared/*.ts"
     ],
     "extension": [
       ".ts"
-    ],
-    "exclude-after-remap": true
+    ]
   },
   "overrides": {
     "@prisma/config": {

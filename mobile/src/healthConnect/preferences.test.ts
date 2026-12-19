@@ -1,4 +1,4 @@
-/** @file Regression coverage for provider: Health Connect stored preferences. */
+/** @file Stored Health Connect preferences default to minimal access and tolerate invalid values. */
 
 import {
     DEFAULT_HEALTH_CONNECT_SELECTION,

@@ -1,4 +1,4 @@
-/** @file Regression coverage for routes goals: goals route: rejects unauthenticated requests via router.use middleware. */
+/** @file Authenticated goal reads, creation and version-checked maintenance changes against transaction doubles. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -75,6 +75,8 @@ function createRes() {
   return {
     statusCode: 200,
     body: undefined,
+    headers: {},
+    set(name, value) { this.headers[name] = value; return this; },
     status(code) {
       this.statusCode = code;
       return this;
@@ -85,6 +87,100 @@ function createRes() {
     }
   };
 }
+
+/** Read and write through the same router so the version reflects the actual review snapshot. */
+function maintenanceReview() {
+  const metric = { id: 1, user_id: 7, date: new Date('2026-01-01'), weight_grams: 82000 };
+  const changes = [];
+  const revisions = [];
+  const plans = require('./helpers/dailyCaloriePlanStore')();
+  let goal = null;
+  const router = loadGoalsRouter({
+    bodyMetric: { findFirst: async () => metric, findMany: async () => [metric] },
+    goal: {
+      findFirst: async () => goal,
+      findUnique: async () => goal,
+      create: async ({ data }) => {
+        goal = { id: 11, calorie_plan_review_status: 'CLEAR', ...data };
+        return goal;
+      },
+      update: async ({ data }) => Object.assign(goal, data)
+    },
+    maintenanceGoalRevision: { create: async ({ data }) => revisions.push(data) },
+    foodTrackingPause: { findFirst: async () => null },
+    clientOperation: { create: async () => {}, update: async () => {} },
+    syncChange: { create: async ({ data }) => changes.push(data) },
+    dailyCaloriePlan: plans
+  });
+  const user = { id: 7 };
+  async function review() {
+    const res = createRes();
+    await getRouteHandler(router, 'get', '/status')({ user }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+    return res.body;
+  }
+  async function save(body, operationId, id) {
+    const handler = id === undefined
+      ? getRouteHandler(router, 'post', '/transition')
+      : getRouteHandler(router, 'patch', '/:id/maintenance');
+    const res = createRes();
+    await handler({ user, body, params: { id }, headers: { 'x-client-operation-id': operationId } }, res);
+    return res;
+  }
+  return { metric, changes, revisions, plans, review, save };
+}
+
+const maintenance = {
+  daily_deficit: 0, tracking: true, target_weight_grams: 81000,
+  lower_weight_grams: 80000, upper_weight_grams: 82000
+};
+
+test('maintenance accepts the upper boundary, retains the neutral budget and versions later edits', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-02T12:00:00Z') });
+  const { review, save, plans, changes, revisions } = maintenanceReview();
+  const initial = await review();
+  const created = await save({ ...maintenance, expected_version: initial.expected_version }, 'start-maintenance');
+  assert.equal(created.statusCode, 200);
+  assert.deepEqual(created.body, { goal_id: 11 });
+  const active = await review();
+  assert.equal(active.goal.daily_deficit, 0);
+  assert.equal(active.goal.completed_on, null);
+  assert.equal(active.maintenance.status, 'insufficient');
+  assert.ok(active.target_kcal > 0);
+  assert.equal(active.target_kcal, plans.rows[0].maintenance_kcal);
+  assert.notEqual(active.expected_version, initial.expected_version);
+
+  const edited = await save({
+    expected_version: active.expected_version, ...active.maintenance.range, upper_weight_grams: 82500
+  }, 'edit-maintenance', 11);
+  assert.equal(edited.statusCode, 200);
+  assert.deepEqual(revisions, [{
+    goal_id: 11, ...active.maintenance.range, effective_local_date: new Date('2026-01-02')
+  }]);
+  assert.equal((await review()).maintenance.range.upper_weight_grams, 82500);
+  assert.deepEqual(changes.map(row => [row.user_id, row.entity_type, row.entity_id, row.operation_id]), [
+    [7, 'goal', '11', 'start-maintenance'], [7, 'goal', '11', 'edit-maintenance']
+  ]);
+});
+
+test('maintenance rejects out-of-range weight, non-neutral offsets and intervening weigh-ins without saving', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-02T12:00:00Z') });
+  const { review, save, metric, changes, plans } = maintenanceReview();
+  const change = { ...maintenance, expected_version: (await review()).expected_version };
+  for (const invalid of [{ upper_weight_grams: 81999 }, { offset_kcal: 250 }]) {
+    const result = await save({ ...change, ...invalid }, 'invalid-' + Object.keys(invalid)[0]);
+    assert.equal(result.statusCode, 400);
+    assert.equal(result.body.code, 'INVALID_GOAL_CHANGE');
+  }
+  metric.weight_grams = 81500;
+  const stale = await save(change, 'stale-review');
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.body.code, 'GOAL_PLAN_CHANGED');
+  assert.equal((await review()).goal, null);
+  assert.deepEqual(changes, []);
+  assert.deepEqual(plans.rows, []);
+});
 
 function getIsAuthenticatedMiddleware(router) {
   const layer = router.stack.find((candidate) => !candidate.route);

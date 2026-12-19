@@ -1,4 +1,4 @@
-/** @file Launches the supported Expo browser test workflow with host-safe process arguments. */
+/** @file Runs Playwright against a loopback Expo export and records only successful coverage selections. */
 
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,7 +21,24 @@ const playwrightConfig = process.env.CALIBRATE_PLAYWRIGHT_CONFIG?.trim()
 if (!supportedConfigs.has(playwrightConfig)) {
   throw new Error(`Unsupported Playwright config: ${playwrightConfig}`);
 }
-const requestedArguments = process.argv.slice(2);
+const coverage = process.argv.includes('--coverage');
+const coverageDir = path.join(repoRoot, 'coverage', 'browser');
+const requestedArguments = process.argv.slice(2).filter(arg => arg !== '--coverage');
+if (coverage) {
+  if (callerOwnedBaseURL || playwrightConfig !== 'playwright.expo-web.config.ts') {
+    throw new Error('Browser coverage requires the local Expo build and its matching maps. Unset CALIBRATE_EXPO_WEB_BASE_URL and CALIBRATE_PLAYWRIGHT_CONFIG.');
+  }
+  if (!requestedArguments.length) {
+    requestedArguments.push('--project=desktop-chrome', '--project=compact-phone-chrome', '--workers=2',
+      'e2e/expo-web/release-smoke.spec.ts', 'e2e/expo-web/launch-12-food-log-productivity.spec.ts',
+      'e2e/expo-web/launch-14-barcode-recovery.spec.ts');
+  }
+  // A failed build or test must never leave a previous selection eligible for the combined report.
+  fs.mkdirSync(coverageDir, { recursive: true });
+  fs.rmSync(path.join(coverageDir, 'passed.json'), { force: true });
+  fs.rmSync(path.join(coverageDir, 'samples'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(coverageDir, 'samples'));
+}
 const dataStateMatrixRequested = requestedArguments.some((argument) => (
   path.normalize(argument) === DATA_STATE_MATRIX_SPEC
 ));
@@ -67,14 +84,17 @@ if (callerOwnedBaseURL) {
   process.exitCode = await runPlaywright(process.env);
 } else {
   // Use the package lifecycle so prebuild:web compiles @calibrate/shared in fresh checkouts.
-  const build = spawnSync(process.execPath, [resolveNpmCli(), '--prefix', mobileDir, 'run', 'build:web'], {
+  const buildArgs = [resolveNpmCli(), '--prefix', mobileDir, 'run', 'build:web'];
+  if (coverage) buildArgs.push('--', '--coverage');
+  const build = spawnSync(process.execPath, buildArgs, {
     cwd: repoRoot,
     env: process.env,
     stdio: 'inherit',
   });
   if (build.status !== 0) process.exit(build.status ?? 1);
 
-  const server = createExpoWebStaticServer({ distDir: path.join(repoRoot, 'mobile', 'dist') });
+  const distDir = coverage ? path.join(coverageDir, 'export') : path.join(mobileDir, 'dist');
+  const server = createExpoWebStaticServer({ distDir });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(Number(portText), '127.0.0.1', resolve);
@@ -84,7 +104,15 @@ if (callerOwnedBaseURL) {
     process.exitCode = await runPlaywright({
       ...process.env,
       CALIBRATE_EXPO_WEB_BASE_URL: baseURL,
+      CALIBRATE_WEB_COVERAGE_DIR: coverage ? path.join(coverageDir, 'samples') : '',
     });
+    if (coverage && process.exitCode === 0) {
+      const samples = fs.readdirSync(path.join(coverageDir, 'samples')).filter(name => name.endsWith('.json.gz'));
+      if (!samples.length) {
+        throw new Error('No Expo bundles measured. Select a Chromium test that navigates to the app.');
+      }
+      fs.writeFileSync(path.join(coverageDir, 'passed.json'), JSON.stringify({ args: requestedArguments, samples }));
+    }
   } finally {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));

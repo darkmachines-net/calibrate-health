@@ -12,7 +12,9 @@
   "scripts": {
     "pretest": "npm --prefix ../../shared run build",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "pretest:coverage": "npm run pretest && node -e \"require('node:fs').mkdirSync('coverage', { recursive: true })\"",
+    "test:coverage": "node --experimental-strip-types --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test test/*.test.ts"
   },
   "dependencies": {
     "@calibrate/shared": "file:../../shared"

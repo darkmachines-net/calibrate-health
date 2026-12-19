@@ -1,4 +1,4 @@
-/** @file Regression coverage for nested settings routes: promoted settings routes have category fallbacks on direct entry. */
+/** @file Checks category fallbacks on direct entry and draft preservation in settings editors. */
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -23,7 +23,7 @@ test('promoted settings routes have category fallbacks on direct entry', async (
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to ' + destination.back, exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === destination.parent);
-    await page.close();
+    await ux.closePage(page);
   }
 });
 
