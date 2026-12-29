@@ -81,6 +81,14 @@ Non-goals for MVP:
   launcher for the live application stack; do not add container-shell wrappers
   for ordinary tests, linting, builds, or Prisma work.
 
+## Codex Cloud
+
+For the saved Debian cloud checkout, run `scripts/cloud/setup.sh` and
+`scripts/cloud/doctor.sh` at the start of **every task** and after checkout
+changes. Source `scripts/cloud/env.sh` in each shell running npm commands.
+Follow [cloud validation](scripts/cloud/README.md) for isolated PG16 tests,
+exports and pinned browser smoke. Keep local setup and release commands unchanged.
+
 ## Local Development
 
 Primary workflows:
